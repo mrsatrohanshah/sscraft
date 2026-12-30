@@ -1,0 +1,6 @@
+{
+  "name": "Aethercraft",
+  "description": "Next-generation PBR voxel sandbox survival game with procedural biomes, redstone circuits, dynamic weather, real Minecraft package import (.mcworld/.mcpack/.mcaddon/.mcstructure/.zip), and live WebSocket multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
