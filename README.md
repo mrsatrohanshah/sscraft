@@ -1,0 +1,2 @@
+# sscraft
+crafting game
