@@ -1,7 +1,7 @@
 import { ChatMessage, MultiplayerRoomInfo, RemotePlayer, WeatherType } from './types';
 
 export interface MultiplayerCallbacks {
-  onConnect: (selfId: string, role: 'admin' | 'member', room: { id: string; name: string; seed: number; weather: WeatherType; worldTime: number }) => void;
+  onConnect: (selfId: string, role: 'admin' | 'member', room: { id: string; name: string; seed: number; weather: WeatherType; worldTime: number; addons?: string[] }) => void;
   onDisconnect: () => void;
   onPlayersSync: (players: RemotePlayer[]) => void;
   onPlayerJoin: (player: RemotePlayer) => void;
@@ -48,12 +48,12 @@ export class MultiplayerClient {
     }
   }
 
-  async createRoom(name: string, seed?: number): Promise<MultiplayerRoomInfo | null> {
+  async createRoom(name: string, seed?: number, addons?: string[]): Promise<MultiplayerRoomInfo | null> {
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, seed }),
+        body: JSON.stringify({ name, seed, addons }),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as { room?: MultiplayerRoomInfo };
@@ -163,7 +163,7 @@ export class MultiplayerClient {
     this.selfId = null;
   }
 
-  sendMove(state: { x: number; y: number; z: number; yaw: number; pitch: number; heldItemId: string; sneaking: boolean; swinging: boolean; health: number }) {
+  sendMove(state: { x: number; y: number; z: number; yaw: number; pitch: number; heldItemId: string; sneaking: boolean; swinging: boolean; health: number; dimension?: string }) {
     if (!this.connected) return;
     const now = performance.now();
     if (now - this.lastSendAt < 55) return; // ~18Hz throttle

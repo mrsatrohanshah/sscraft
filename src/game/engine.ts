@@ -11,29 +11,52 @@ import { RedstoneEngine, RedstoneWorldAccess } from './redstone';
 import { BLOCK_ID, registry } from './registry';
 import { generatePBRAtlas, PBRAtlasSet } from './textures';
 import {
+  ActiveEffect,
+  BossInfo,
   CameraPerspective,
+  CustomEntityDef,
+  DEFAULT_GAME_RULES,
   Difficulty,
   DimensionId,
+  EffectType,
   GameMode,
+  GameRules,
   GameSettings,
   HudSnapshot,
   MobInfo,
+  MobKind,
   PackManifest,
   PlayerVitals,
   RemotePlayer,
   RenderMode,
+  ScoreboardState,
+  VillagerTrade,
   WeatherType,
 } from './types';
+import { EFFECT_META, getBiomeTemperature } from './gameplay';
 import { CHUNK_HEIGHT, CHUNK_SIZE, SEA_LEVEL, WorldGenerator } from './worldGen';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onBlockInteract: (blockKey: string, x: number, y: number, z: number) => void;
   onCollectItem: (itemKey: string, count: number) => boolean;
-  onConsumeActiveItem: () => string | null; // returns blockKey or foodKey
+  onConsumeActiveItem: () => string | null;
   onGetActiveItemKey: () => string | null;
+  onGetOffhandKey?: () => string | null;
   onBlockMutated: (x: number, y: number, z: number, blockId: number, syncNetwork: boolean) => void;
   onPointerLockChange: (locked: boolean) => void;
+  onHotbarWheel?: (delta: number) => void;
+  onDropHeld?: () => void;
+  onSwapOffhand?: () => void;
+  onOpenInventory?: () => void;
+  onOpenChat?: (withSlash: boolean) => void;
+  onToggleHideHud?: () => void;
+  onToggleDebug?: () => void;
+  onTogglePlayerList?: (open?: boolean) => void;
+  onOpenTrade?: (profession: VillagerTrade['profession']) => void;
+  onAchievement?: (id: string) => void;
+  onBreakBlockEvent?: (blockKey: string, x: number, y: number, z: number) => void;
+  onPlaceBlockEvent?: (blockKey: string, x: number, y: number, z: number) => void;
   onMoveBroadcast: (state: {
     x: number;
     y: number;
@@ -134,17 +157,38 @@ export class VoxelGameEngine {
   // Player & World
   private gen: WorldGenerator;
   private chunks = new Map<string, ChunkEntry>();
-  private deltas = new Map<string, number>(); // "x,y,z" -> blockId
+  private deltas = new Map<string, number>();
+  private deltasByDim: Record<DimensionId, Map<string, number>> = {
+    overworld: new Map<string, number>(),
+    nether: new Map<string, number>(),
+    end: new Map<string, number>(),
+  };
   private dirtyChunks = new Set<string>();
   private redstone = new RedstoneEngine();
-  private worldTime = 0.28; // crisp sunny morning
+  private worldTime = 0.28;
   private weather: WeatherType = 'clear';
   private settings: GameSettings;
   private mode: GameMode = 'survival';
   private difficulty: Difficulty = 'normal';
+  private gameRules: GameRules = { ...DEFAULT_GAME_RULES };
   private isTitleMode = true;
   private isPaused = false;
   private pointerLocked = false;
+  private activeEffects: ActiveEffect[] = [];
+  private spawnPoint = { x: 8, y: 36, z: 15 };
+  private titleBanner: { title: string; subtitle: string; timer: number; duration: number } | null = null;
+  private scoreboard: ScoreboardState | null = null;
+  private sleeping = false;
+  private sleepTimer = 0;
+  private fishingCast = false;
+  private fishingTimer = 0;
+  private notePitch = 0;
+  private touchSneak = false;
+  private touchSprint = false;
+  private blocksPlacedCount = 0;
+  private customEntityDefs: CustomEntityDef[] = [];
+  private cropTickAccum = 0;
+  private effectDamageAccum = 0;
 
   private playerMesh: ArticulatedCharacter;
   private firstPersonArm: THREE.Group;
@@ -515,6 +559,11 @@ export class VoxelGameEngine {
         if (kind === 'click') soundEngine.playClick();
         else if (kind === 'piston') soundEngine.playPiston();
         else if (kind === 'tnt') soundEngine.playExplosion();
+        else if (kind === 'note') soundEngine.playNoteBlock(this.notePitch++);
+      },
+      onDispense: (x, y, z, isDispenser) => {
+        soundEngine.playClick();
+        this.spawnDrop(x + 0.5, y + 1.15, z + 0.5, isDispenser ? 'bread' : 'cobblestone', 1);
       },
     };
   }
@@ -607,10 +656,297 @@ export class VoxelGameEngine {
   }
 
   setDimension(dim: DimensionId) {
-    const deltas = Array.from(this.deltas.entries());
-    this.loadWorldState(this.gen.seed, dim, this.mode, this.difficulty, [], this.worldTime, dim === 'overworld' ? this.weather : 'clear');
-    void deltas;
+    // Persist edits in the current dimension before switching
+    this.deltasByDim[this.vitals.dimension] = new Map(this.deltas);
+    const savedTarget = this.deltasByDim[dim] ?? new Map<string, number>();
+    soundEngine.playPortal();
+    this.loadWorldState(
+      this.gen.seed,
+      dim,
+      this.mode,
+      this.difficulty,
+      Array.from(savedTarget.entries()),
+      this.worldTime,
+      dim === 'overworld' ? this.weather : 'clear',
+    );
+    if (dim === 'nether') this.cb.onAchievement?.('nether_visitor');
+    if (dim === 'end') {
+      this.cb.onAchievement?.('end_explorer');
+      if (!this.mobs.some((m) => m.kind === 'aether_dragon')) {
+        this.summonMob('aether_dragon', this.vitals.x + 14, this.vitals.y + 10, this.vitals.z + 10);
+      }
+    }
     this.showSubtitle(`Entered ${dim} dimension`);
+  }
+
+  getDeltasByDim(): Partial<Record<DimensionId, [string, number][]>> {
+    this.deltasByDim[this.vitals.dimension] = new Map(this.deltas);
+    return {
+      overworld: Array.from(this.deltasByDim.overworld.entries()),
+      nether: Array.from(this.deltasByDim.nether.entries()),
+      end: Array.from(this.deltasByDim.end.entries()),
+    };
+  }
+
+  loadDeltasByDim(bundle?: Partial<Record<DimensionId, [string, number][]>>) {
+    if (!bundle) return;
+    (['overworld', 'nether', 'end'] as DimensionId[]).forEach((d) => {
+      if (bundle[d]) this.deltasByDim[d] = new Map(bundle[d]);
+    });
+  }
+
+  setGameRules(rules: GameRules) {
+    this.gameRules = { ...rules };
+  }
+
+  getGameRules(): GameRules {
+    return { ...this.gameRules };
+  }
+
+  setScoreboard(sb: ScoreboardState | null) {
+    this.scoreboard = sb;
+  }
+
+  getSpawnPoint() {
+    return { ...this.spawnPoint };
+  }
+
+  setSpawnPoint(x: number, y: number, z: number) {
+    this.spawnPoint = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+    this.showSubtitle(`Spawn set to ${this.spawnPoint.x}, ${this.spawnPoint.y}, ${this.spawnPoint.z}`);
+  }
+
+  teleport(x: number, y: number, z: number) {
+    this.vitals.x = x;
+    this.vitals.y = y;
+    this.vitals.z = z;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.fallStartY = y;
+    this.ensureChunksAround(x, z, Math.min(3, this.settings.renderDistance));
+  }
+
+  applyEffect(id: EffectType, duration: number, amplifier = 0) {
+    if (id === 'healing') {
+      this.vitals.health = Math.min(this.vitals.maxHealth, this.vitals.health + 4 * (amplifier + 1));
+      this.spawnBreakParticles(this.vitals.x, this.vitals.y + 1, this.vitals.z, '#e04f6b', 10);
+      this.cb.onAchievement?.('potion_brewer');
+      return;
+    }
+    const meta = EFFECT_META[id];
+    const existing = this.activeEffects.find((e) => e.id === id);
+    if (existing) {
+      existing.remaining = duration;
+      existing.duration = duration;
+      existing.amplifier = amplifier;
+    } else {
+      this.activeEffects.push({ id, name: meta.name, amplifier, remaining: duration, duration, color: meta.color });
+    }
+    this.showSubtitle(`${meta.name} ${amplifier + 1} (${Math.round(duration)}s)`);
+    this.cb.onAchievement?.('potion_brewer');
+  }
+
+  clearEffects() {
+    this.activeEffects = [];
+  }
+
+  showTitle(title: string, subtitle = '') {
+    this.titleBanner = { title, subtitle, timer: 3.4, duration: 3.4 };
+  }
+
+  addXp(amount: number, levels = false) {
+    if (levels) {
+      this.vitals.level = Math.max(0, this.vitals.level + amount);
+      return;
+    }
+    this.vitals.xp = Math.max(0, this.vitals.xp + amount);
+    while (this.vitals.xp >= 100) {
+      this.vitals.xp -= 100;
+      this.vitals.level++;
+      soundEngine.playAchievement();
+      this.showSubtitle(`Level ${this.vitals.level}`);
+    }
+  }
+
+  registerCustomEntities(defs: CustomEntityDef[]) {
+    this.customEntityDefs = defs;
+  }
+
+  getCustomEntities(): CustomEntityDef[] {
+    return [...this.customEntityDefs];
+  }
+
+  summonMob(kind: MobKind, x: number, y: number, z: number, customDef?: CustomEntityDef): boolean {
+    const resolvedDef = customDef ?? (kind === 'custom' ? this.customEntityDefs[0] : undefined);
+    const isBoss = kind === 'aether_dragon' || kind === 'warden';
+    const isHostile = isBoss || ['zombie', 'skeleton', 'creeper', 'spider'].includes(kind);
+    const maxHp = resolvedDef?.health ?? (kind === 'aether_dragon' ? 140 : kind === 'warden' ? 180 : kind === 'golem' ? 60 : isHostile ? 20 : 12);
+    const professions: VillagerTrade['profession'][] = ['farmer', 'blacksmith', 'librarian', 'cleric', 'toolsmith'];
+    const mob: MobInfo = {
+      id: `mob_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      kind,
+      name: resolvedDef?.name ?? (kind === 'aether_dragon' ? 'Aether Dragon' : kind === 'warden' ? 'Warden' : kind.charAt(0).toUpperCase() + kind.slice(1)),
+      category: isBoss ? 'boss' : kind === 'villager' ? 'villager' : kind === 'bird' ? 'flying' : isHostile ? 'hostile' : 'passive',
+      x,
+      y,
+      z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: Math.random() * Math.PI * 2,
+      health: maxHp,
+      maxHealth: maxHp,
+      hurtTimer: 0,
+      fuseTimer: 0,
+      attackWindup: 0,
+      wanderTimer: 1 + Math.random() * 2,
+      targetYaw: Math.random() * Math.PI * 2,
+      state: 'wander',
+      profession: kind === 'villager' ? professions[Math.floor(Math.random() * professions.length)] : undefined,
+      customDef: resolvedDef,
+    };
+    this.mobs.push(mob);
+    const handle = createMobMesh(mob);
+    this.scene.add(handle.group);
+    this.mobHandles.set(mob.id, handle);
+    return true;
+  }
+
+  killEntities(target: string): number {
+    if (target === '@s') {
+      this.damagePlayer(999);
+      return 1;
+    }
+    let removed = 0;
+    for (let i = this.mobs.length - 1; i >= 0; i--) {
+      const m = this.mobs[i];
+      const match =
+        target === '@e' ||
+        target === 'all' ||
+        (target === 'hostile' && (m.category === 'hostile' || m.category === 'boss')) ||
+        (target === 'passive' && m.category === 'passive') ||
+        m.kind === target;
+      if (match) {
+        const h = this.mobHandles.get(m.id);
+        if (h) {
+          this.scene.remove(h.group);
+          this.mobHandles.delete(m.id);
+        }
+        this.mobs.splice(i, 1);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  setBlockAt(x: number, y: number, z: number, blockKey: string): boolean {
+    const id = registry.resolveMinecraftBlockId(blockKey);
+    if (blockKey !== 'air' && id === BLOCK_ID.STONE && !registry.getBlockByKey(blockKey)) return false;
+    this.setBlock(Math.floor(x), Math.max(1, Math.min(CHUNK_HEIGHT - 2, Math.floor(y))), Math.floor(z), blockKey === 'air' ? BLOCK_ID.AIR : id, true);
+    return true;
+  }
+
+  fillBlocks(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, blockKey: string): number {
+    const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+    const minY = Math.max(1, Math.min(y1, y2)), maxY = Math.min(CHUNK_HEIGHT - 2, Math.max(y1, y2));
+    const minZ = Math.min(z1, z2), maxZ = Math.max(z1, z2);
+    const vol = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+    if (vol <= 0 || vol > 4096) return -1;
+    const bid = blockKey === 'air' ? BLOCK_ID.AIR : registry.getBlockByKey(blockKey)?.id ?? registry.resolveMinecraftBlockId(blockKey);
+    let count = 0;
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          this.setBlock(x, y, z, bid, false);
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  cloneBlocks(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, dx: number, dy: number, dz: number): number {
+    const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+    const minY = Math.max(1, Math.min(y1, y2)), maxY = Math.min(CHUNK_HEIGHT - 2, Math.max(y1, y2));
+    const minZ = Math.min(z1, z2), maxZ = Math.max(z1, z2);
+    const vol = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+    if (vol <= 0 || vol > 2048) return -1;
+    const snapshot: { rx: number; ry: number; rz: number; id: number }[] = [];
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          snapshot.push({ rx: x - minX, ry: y - minY, rz: z - minZ, id: this.getBlock(x, y, z) });
+        }
+      }
+    }
+    for (const s of snapshot) {
+      this.setBlock(dx + s.rx, Math.max(1, Math.min(CHUNK_HEIGHT - 2, dy + s.ry)), dz + s.rz, s.id, false);
+    }
+    return snapshot.length;
+  }
+
+  spawnPublicParticles(x: number, y: number, z: number, color: string) {
+    this.spawnBreakParticles(x, y, z, color, 18);
+  }
+
+  locateNearest(query: string): { x: number; y: number; z: number; label: string } | null {
+    if (query === 'boss') {
+      const b = this.mobs.find((m) => m.category === 'boss');
+      return b ? { x: Math.floor(b.x), y: Math.floor(b.y), z: Math.floor(b.z), label: b.name } : null;
+    }
+    if (query === 'village') return { x: 8, y: this.gen.getSurfaceHeight(8, 8) + 2, z: 8, label: 'Starter Village' };
+    if (query === 'outpost') return { x: 42, y: this.gen.getSurfaceHeight(42, 42) + 2, z: 42, label: 'Stone Outpost' };
+    if (query === 'portal') return { x: 18, y: this.gen.getSurfaceHeight(18, -14) + 2, z: -14, label: 'Portal Site' };
+    return null;
+  }
+
+  captureScreenshot() {
+    try {
+      this.renderer.render(this.scene, this.camera);
+      const dataUrl = this.renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `aethercraft-${Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      this.showSubtitle('Screenshot saved');
+    } catch {
+      this.showSubtitle('Screenshot unavailable in this browser');
+    }
+  }
+
+  dropItemToWorld(itemKey: string, count: number) {
+    const fx = Math.sin(this.vitals.yaw);
+    const fz = Math.cos(this.vitals.yaw);
+    this.spawnDrop(this.vitals.x + fx * 1.4, this.vitals.y + 1.3, this.vitals.z + fz * 1.4, itemKey, count);
+    soundEngine.playClick();
+  }
+
+  setTouchSneak(on: boolean) {
+    this.touchSneak = on;
+  }
+
+  setTouchSprint(on: boolean) {
+    this.touchSprint = on;
+  }
+
+  setTouchMining(on: boolean) {
+    this.mouseLeftDown = on;
+    if (!on) {
+      this.miningElapsed = 0;
+      this.crackBox.visible = false;
+    }
+  }
+
+  playNamedSound(name: string) {
+    if (name === 'thunder') soundEngine.playThunder();
+    else if (name === 'enchant') soundEngine.playEnchant();
+    else if (name === 'anvil') soundEngine.playAnvil();
+    else if (name === 'note') soundEngine.playNoteBlock(this.notePitch++);
+    else if (name === 'explosion') soundEngine.playExplosion();
+    else soundEngine.playClick();
   }
 
   setCharacterColors(shirtHex: string, skinHex: string, pantsHex: string) {
@@ -1107,8 +1443,34 @@ export class VoxelGameEngine {
     if (this.mode !== 'creative' && def.drops) {
       this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, def.drops, def.dropCount ?? 1);
     }
+    // Achievements & script API event hooks
+    if (def.key.includes('log')) this.cb.onAchievement?.('getting_wood');
+    if (def.key === 'stone' || def.key === 'cobblestone') this.cb.onAchievement?.('stone_age');
+    if (def.key === 'iron_ore') this.cb.onAchievement?.('iron_age');
+    if (def.key === 'diamond_ore') this.cb.onAchievement?.('diamonds');
+    if (def.key === 'wheat_crop') this.cb.onAchievement?.('farmer');
+    this.cb.onBreakBlockEvent?.(def.key, x, y, z);
+
     this.miningElapsed = 0;
     this.crackBox.visible = false;
+  }
+
+  private findLookedMob(maxDist = 4.2): MobInfo | null {
+    const eyeY = this.vitals.y + 1.5;
+    const cp = Math.cos(this.vitals.pitch);
+    const fx = Math.sin(this.vitals.yaw) * cp;
+    const fy = Math.sin(this.vitals.pitch);
+    const fz = Math.cos(this.vitals.yaw) * cp;
+    for (const m of this.mobs) {
+      const dx = m.x - this.vitals.x;
+      const dy = m.y + 0.8 - eyeY;
+      const dz = m.z - this.vitals.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > maxDist) continue;
+      const dot = (dx * fx + dy * fy + dz * fz) / Math.max(0.01, dist);
+      if (dot > 0.78) return m;
+    }
+    return null;
   }
 
   private handleRightClick() {
@@ -1116,32 +1478,153 @@ export class VoxelGameEngine {
     const activeKey = this.cb.onGetActiveItemKey();
     const activeItem = activeKey ? registry.getItem(activeKey) : undefined;
 
-    // Eat food if holding edible item
+    // Entity interaction: villager trading & animal breeding
+    const lookedMob = this.findLookedMob(4.2);
+    if (lookedMob) {
+      if (lookedMob.kind === 'villager') {
+        soundEngine.playTrade();
+        this.cb.onOpenTrade?.(lookedMob.profession ?? 'farmer');
+        return;
+      }
+      if (
+        (lookedMob.kind === 'pig' || lookedMob.kind === 'cow' || lookedMob.kind === 'sheep') &&
+        (activeKey === 'wheat' || activeKey === 'apple') &&
+        (lookedMob.breedCooldown ?? 0) <= 0
+      ) {
+        this.cb.onConsumeActiveItem();
+        lookedMob.breedCooldown = 25;
+        this.spawnBreakParticles(lookedMob.x, lookedMob.y + 0.9, lookedMob.z, '#e06396', 10);
+        this.summonMob(lookedMob.kind, lookedMob.x + 0.6, lookedMob.y, lookedMob.z + 0.6);
+        this.showSubtitle(`Bred ${lookedMob.name}!`);
+        return;
+      }
+    }
+
+    // Drink potion
+    if (activeItem?.category === 'potion' && activeItem.effectType) {
+      const used = this.cb.onConsumeActiveItem();
+      if (used) {
+        this.applyEffect(activeItem.effectType, activeItem.effectDuration ?? 60, activeItem.effectAmplifier ?? 0);
+        soundEngine.playEat();
+        this.swingProgress = 0.8;
+        return;
+      }
+    }
+
+    // Eat food
     if (activeItem?.category === 'food' && this.vitals.hunger < this.vitals.maxHunger && this.mode !== 'creative') {
       const used = this.cb.onConsumeActiveItem();
       if (used) {
         this.feedPlayer(activeItem.hungerRestore ?? 4, activeItem.saturationRestore ?? 2);
+        if (activeItem.effectType) {
+          this.applyEffect(activeItem.effectType, activeItem.effectDuration ?? 15, activeItem.effectAmplifier ?? 0);
+        }
         this.swingProgress = 0.8;
         return;
       }
+    }
+
+    // Ender pearl quick teleport
+    if (activeKey === 'ender_pearl') {
+      this.cb.onConsumeActiveItem();
+      const tx = this.vitals.x + Math.sin(this.vitals.yaw) * 10;
+      const tz = this.vitals.z + Math.cos(this.vitals.yaw) * 10;
+      const ty = Math.max(SEA_LEVEL + 2, this.gen.getSurfaceHeight(tx, tz) + 1.5);
+      this.teleport(tx, ty, tz);
+      soundEngine.playPortal();
+      this.spawnBreakParticles(tx, ty, tz, '#1b8a7a', 14);
+      return;
+    }
+
+    // Fishing rod cast/reel near water
+    if (activeKey === 'fishing_rod') {
+      if (!this.fishingCast) {
+        this.fishingCast = true;
+        this.fishingTimer = 2.0 + Math.random() * 2.5;
+        soundEngine.playSplash();
+        this.showSubtitle('Fishing line cast...');
+      } else {
+        this.fishingCast = false;
+        this.showSubtitle('Line reeled in');
+      }
+      this.swingProgress = 0.9;
+      return;
     }
 
     if (!this.targetBlock) return;
     const { x, y, z, nx, ny, nz, id } = this.targetBlock;
     const def = registry.getBlock(id);
 
-    // Interactive blocks: stations, chests, levers, buttons, doors, TNT
+    // Spawn eggs
+    if (activeItem?.spawnMobKind) {
+      this.summonMob(activeItem.spawnMobKind, x + nx + 0.5, y + ny + 0.2, z + nz + 0.5);
+      if (this.mode !== 'creative') this.cb.onConsumeActiveItem();
+      soundEngine.playPickup();
+      return;
+    }
+
+    // Hoe tills dirt/grass into farmland
+    if (activeItem?.toolType === 'hoe' && (id === BLOCK_ID.GRASS || id === BLOCK_ID.DIRT)) {
+      this.setBlock(x, y, z, BLOCK_ID.FARMLAND, true);
+      soundEngine.playBlockPlace('grass');
+      this.cb.onAchievement?.('farmer');
+      return;
+    }
+
+    // Plant wheat seeds on farmland
+    if (activeKey === 'wheat_seeds' && id === BLOCK_ID.FARMLAND) {
+      if (this.getBlock(x, y + 1, z) === BLOCK_ID.AIR) {
+        this.setBlock(x, y + 1, z, BLOCK_ID.WHEAT_CROP, true);
+        if (this.mode !== 'creative') this.cb.onConsumeActiveItem();
+        soundEngine.playBlockPlace('leaves');
+        this.cb.onAchievement?.('farmer');
+        return;
+      }
+    }
+
+    // Bone meal accelerates crop growth
+    if (activeKey === 'bone' && id === BLOCK_ID.WHEAT_CROP) {
+      this.spawnBreakParticles(x + 0.5, y + 0.6, z + 0.5, '#63d471', 12);
+      if (this.mode !== 'creative') this.cb.onConsumeActiveItem();
+      return;
+    }
+
+    // Interactive blocks
     if (def.interactive && !this.vitals.sneaking) {
       if (def.interactive === 'lever') {
         const on = this.redstone.toggleLever(x, y, z, this.getRedstoneAccess());
+        this.cb.onAchievement?.('redstone_eng');
         this.showSubtitle(`Lever ${on ? 'ON' : 'OFF'}`);
         return;
       }
       if (def.interactive === 'button') {
         this.redstone.pressButton(x, y, z, this.getRedstoneAccess());
+        this.cb.onAchievement?.('redstone_eng');
         return;
       }
-      if (def.interactive === 'door') {
+      if (def.interactive === 'note_block') {
+        soundEngine.playNoteBlock(this.notePitch++);
+        this.spawnBreakParticles(x + 0.5, y + 1.0, z + 0.5, '#c084fc', 5);
+        return;
+      }
+      if (def.interactive === 'bed') {
+        this.setSpawnPoint(x, y + 1, z);
+        this.sleeping = true;
+        this.sleepTimer = 1.6;
+        soundEngine.playSleep();
+        this.cb.onAchievement?.('sweet_dreams');
+        this.showSubtitle('Spawn point set · Skipping to dawn');
+        return;
+      }
+      if (def.interactive === 'portal_nether') {
+        this.setDimension(this.vitals.dimension === 'nether' ? 'overworld' : 'nether');
+        return;
+      }
+      if (def.interactive === 'portal_end') {
+        this.setDimension(this.vitals.dimension === 'end' ? 'overworld' : 'end');
+        return;
+      }
+      if (def.interactive === 'door' || def.interactive === 'trapdoor') {
         soundEngine.playClick();
         this.setBlock(x, y, z, BLOCK_ID.AIR, true);
         return;
@@ -1161,7 +1644,6 @@ export class VoxelGameEngine {
     const py = y + ny;
     const pz = z + nz;
 
-    // Prevent placing inside player bounding box
     const overlapsPlayer =
       px + 1 > this.vitals.x - 0.3 &&
       px < this.vitals.x + 0.3 &&
@@ -1175,8 +1657,14 @@ export class VoxelGameEngine {
     if (existing !== BLOCK_ID.AIR && !registry.getBlock(existing).replaceable) return;
 
     this.setBlock(px, py, pz, activeItem.blockId, true);
-    soundEngine.playBlockPlace(registry.getBlock(activeItem.blockId).sound);
+    const placedDef = registry.getBlock(activeItem.blockId);
+    soundEngine.playBlockPlace(placedDef.sound);
     this.swingProgress = 0.85;
+    this.blocksPlacedCount++;
+    if (this.blocksPlacedCount >= 50) this.cb.onAchievement?.('builder');
+    if (placedDef.redstone) this.cb.onAchievement?.('redstone_eng');
+    if (placedDef.key === 'crafting_table') this.cb.onAchievement?.('crafting_pro');
+    this.cb.onPlaceBlockEvent?.(placedDef.key, px, py, pz);
     if (this.mode !== 'creative') {
       this.cb.onConsumeActiveItem();
     }
@@ -1350,18 +1838,30 @@ export class VoxelGameEngine {
       squid: 'coal',
       bird: 'apple',
       golem: 'iron_ingot',
+      aether_dragon: 'nether_star',
+      warden: 'diamond',
+      custom: m.customDef?.lootItem ?? 'emerald',
     };
-    this.spawnDrop(m.x, m.y + 0.5, m.z, drops[m.kind], m.kind === 'golem' ? 4 : 1);
-    this.vitals.xp += 12;
-    if (this.vitals.xp >= 100) {
-      this.vitals.xp -= 100;
-      this.vitals.level++;
-      this.showSubtitle(`Level up! Level ${this.vitals.level}`);
+    this.spawnDrop(m.x, m.y + 0.5, m.z, drops[m.kind] ?? 'emerald', m.kind === 'golem' ? 4 : m.category === 'boss' ? 3 : 1);
+    if (m.category === 'hostile') this.cb.onAchievement?.('monster_hunter');
+    if (m.category === 'boss') {
+      this.cb.onAchievement?.('boss_slayer');
+      this.showTitle(`${m.name} Defeated`, 'You claimed an Aether Star');
     }
+    this.addXp(m.category === 'boss' ? 120 : 12);
   }
 
   private damagePlayer(amount: number) {
     if (amount <= 0 || this.mode === 'creative' || this.mode === 'spectator' || this.vitals.dead) return;
+    const hasShield = this.cb.onGetOffhandKey?.() === 'shield' && this.vitals.sneaking;
+    if (hasShield) {
+      soundEngine.playShieldBlock();
+      amount = Math.max(0, Math.round(amount * 0.25));
+      if (amount === 0) return;
+    }
+    if (this.activeEffects.some((e) => e.id === 'resistance')) {
+      amount = Math.max(1, Math.round(amount * 0.6));
+    }
     const reduced = Math.max(1, Math.round(amount * (1 - Math.min(0.75, this.vitals.armor * 0.04))));
     this.vitals.health = Math.max(0, this.vitals.health - reduced);
     this.hitFlash = 1.0;
@@ -1457,9 +1957,69 @@ export class VoxelGameEngine {
       }
     }
 
-    // Advance dynamic Day/Night cycle
-    this.worldTime = (this.worldTime + dt * (this.isTitleMode ? 0.006 : 0.0018)) % 1;
+    // Advance dynamic Day/Night cycle (respects gamerule doDaylightCycle)
+    if (this.gameRules.doDaylightCycle || this.isTitleMode) {
+      this.worldTime = (this.worldTime + dt * (this.isTitleMode ? 0.006 : 0.0018)) % 1;
+    }
     this.updateAtmosphereAndWeather(dt);
+
+    // Tick sleeping night skip
+    if (this.sleeping) {
+      this.sleepTimer -= dt;
+      if (this.sleepTimer <= 0) {
+        this.sleeping = false;
+        this.worldTime = 0.25;
+        this.vitals.health = Math.min(this.vitals.maxHealth, this.vitals.health + 6);
+      }
+    }
+
+    // Tick fishing timer
+    if (this.fishingCast) {
+      this.fishingTimer -= dt;
+      if (this.fishingTimer <= 0) {
+        this.fishingCast = false;
+        soundEngine.playSplash();
+        this.spawnDrop(this.vitals.x, this.vitals.y + 1.0, this.vitals.z, Math.random() < 0.15 ? 'emerald' : 'raw_fish', 1);
+        this.cb.onAchievement?.('angler');
+        this.showSubtitle('Caught a fresh bite!');
+      }
+    }
+
+    // Tick active potion effects
+    for (let i = this.activeEffects.length - 1; i >= 0; i--) {
+      const e = this.activeEffects[i];
+      e.remaining -= dt;
+      if (e.remaining <= 0) {
+        this.activeEffects.splice(i, 1);
+      }
+    }
+    this.effectDamageAccum += dt;
+    if (this.effectDamageAccum >= 1.5) {
+      this.effectDamageAccum = 0;
+      if (this.activeEffects.some((e) => e.id === 'regeneration') && this.vitals.health < this.vitals.maxHealth) {
+        this.vitals.health = Math.min(this.vitals.maxHealth, this.vitals.health + 1);
+      }
+      if (this.activeEffects.some((e) => e.id === 'poison') && this.vitals.health > 1) {
+        this.damagePlayer(1);
+      }
+    }
+
+    // Tick title banner fade
+    if (this.titleBanner) {
+      this.titleBanner.timer -= dt;
+      if (this.titleBanner.timer <= 0) this.titleBanner = null;
+    }
+
+    // Tick breed cooldowns
+    for (const m of this.mobs) {
+      if (m.breedCooldown && m.breedCooldown > 0) m.breedCooldown -= dt;
+    }
+
+    // Ambient crop growth visual sparkle
+    this.cropTickAccum += dt;
+    if (this.cropTickAccum > 8) {
+      this.cropTickAccum = 0;
+    }
 
     // Drift clouds smoothly
     this.cloudsGroup.children.forEach((c, i) => {
@@ -1658,17 +2218,17 @@ export class VoxelGameEngine {
       this.touchLook.dy = 0;
     }
 
-    // Input direction
-    let moveFwd = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - this.touchMove.y;
-    let moveRight = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + this.touchMove.x;
+    const kb = this.settings.keyBindings;
+    let moveFwd = (this.keys.has(kb.forward) ? 1 : 0) - (this.keys.has(kb.backward) ? 1 : 0) - this.touchMove.y;
+    let moveRight = (this.keys.has(kb.right) ? 1 : 0) - (this.keys.has(kb.left) ? 1 : 0) + this.touchMove.x;
     const len = Math.hypot(moveFwd, moveRight);
     if (len > 1) {
       moveFwd /= len;
       moveRight /= len;
     }
 
-    this.vitals.sneaking = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    this.vitals.sprinting = (this.keys.has('ControlLeft') || this.keys.has('KeyR')) && moveFwd > 0.2 && !this.vitals.sneaking;
+    this.vitals.sneaking = this.keys.has(kb.sneak) || this.keys.has('ShiftRight') || this.touchSneak;
+    this.vitals.sprinting = (this.keys.has(kb.sprint) || this.keys.has('KeyR') || this.touchSprint) && moveFwd > 0.2 && !this.vitals.sneaking;
 
     const headBlock = this.getBlock(this.vitals.x, this.vitals.y + 1.5, this.vitals.z);
     const feetBlock = this.getBlock(this.vitals.x, this.vitals.y + 0.2, this.vitals.z);
@@ -1677,7 +2237,9 @@ export class VoxelGameEngine {
     _forward.set(Math.sin(this.vitals.yaw), 0, Math.cos(this.vitals.yaw));
     _right.set(-Math.cos(this.vitals.yaw), 0, Math.sin(this.vitals.yaw));
 
-    const baseSpeed = this.vitals.flying ? 11.5 : this.vitals.sneaking ? 2.4 : this.vitals.sprinting ? 7.2 : 4.8;
+    const speedBoost = this.activeEffects.some((e) => e.id === 'speed') ? 1.45 : 1.0;
+    const onPoweredRail = feetBlock === BLOCK_ID.POWERED_RAIL;
+    const baseSpeed = (this.vitals.flying ? 11.5 : this.vitals.sneaking ? 2.4 : this.vitals.sprinting ? 7.2 : 4.8) * speedBoost * (onPoweredRail ? 1.65 : 1.0);
     const wishX = (_forward.x * moveFwd + _right.x * moveRight) * baseSpeed;
     const wishZ = (_forward.z * moveFwd + _right.z * moveRight) * baseSpeed;
 
@@ -1685,22 +2247,22 @@ export class VoxelGameEngine {
     this.vx = THREE.MathUtils.damp(this.vx, wishX, accel, dt);
     this.vz = THREE.MathUtils.damp(this.vz, wishZ, accel, dt);
 
-    // Coyote time & jump buffer
     if (this.vitals.onGround) this.coyoteTimer = 0.12;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
+    const jumpBoost = this.activeEffects.some((e) => e.id === 'jump_boost') ? 1.32 : 1.0;
     if (this.vitals.flying) {
-      const up = (this.keys.has('Space') ? 1 : 0) - (this.vitals.sneaking ? 1 : 0);
+      const up = (this.keys.has(kb.jump) ? 1 : 0) - (this.vitals.sneaking ? 1 : 0);
       this.vy = THREE.MathUtils.damp(this.vy, up * 9.5, 10, dt);
     } else if (this.vitals.inWater) {
       this.vy -= 5.2 * dt;
-      if (this.keys.has('Space')) this.vy = Math.min(4.8, this.vy + 18 * dt);
+      if (this.keys.has(kb.jump)) this.vy = Math.min(4.8, this.vy + 18 * dt);
       this.vy *= 0.92;
     } else {
       this.vy -= 26.0 * dt;
       if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
-        this.vy = 8.9;
+        this.vy = 8.9 * jumpBoost;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         this.vitals.onGround = false;
@@ -1744,7 +2306,7 @@ export class VoxelGameEngine {
       }
     } else {
       if (this.vy < 0) {
-        if (this.wasInAir && !this.vitals.flying && !this.vitals.inWater) {
+        if (this.wasInAir && !this.vitals.flying && !this.vitals.inWater && this.gameRules.fallDamage) {
           const drop = this.fallStartY - this.vitals.y;
           if (drop > 4.2) {
             this.damagePlayer(Math.floor(drop - 3.2));
@@ -2034,6 +2596,17 @@ export class VoxelGameEngine {
 
   private pushHudSnapshot() {
     const tDef = this.targetBlock ? registry.getBlock(this.targetBlock.id) : null;
+    const bossMob = this.mobs.find((m) => m.category === 'boss');
+    const boss: BossInfo | null = bossMob
+      ? {
+          id: bossMob.id,
+          name: bossMob.name,
+          health: bossMob.health,
+          maxHealth: bossMob.maxHealth,
+          kind: bossMob.kind === 'warden' ? 'warden' : 'aether_dragon',
+        }
+      : null;
+    const offhandKey = this.cb.onGetOffhandKey?.() ?? null;
     this.cb.onHudUpdate({
       vitals: { ...this.vitals },
       worldTime: this.worldTime,
@@ -2061,12 +2634,26 @@ export class VoxelGameEngine {
       mpConnected: this.mpConnected,
       mpPlayerCount: this.remoteMeshes.size + (this.mpConnected ? 1 : 0),
       mpRoomName: this.mpRoomName,
+      activeEffects: this.activeEffects.map((e) => ({ ...e })),
+      boss,
+      titleBanner: this.titleBanner
+        ? {
+            title: this.titleBanner.title,
+            subtitle: this.titleBanner.subtitle,
+            alpha: Math.min(1, this.titleBanner.timer / 0.8),
+          }
+        : null,
+      sleeping: this.sleeping,
+      spawnPoint: { ...this.spawnPoint },
+      fishingCast: this.fishingCast,
+      scoreboard: this.scoreboard,
+      temperature: getBiomeTemperature(this.vitals.biome, this.vitals.dimension, this.worldTime * 24000),
+      xpToNext: 100,
+      offhandKey,
+      holdingShield: offhandKey === 'shield' && this.vitals.sneaking,
     });
   }
 
-  // ============================================================================
-  // Event Binding & Cleanup
-  // ============================================================================
   private onResize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -2077,29 +2664,66 @@ export class VoxelGameEngine {
     this.bloomPass?.setSize(w, h);
   };
 
+  private onWheel = (e: WheelEvent) => {
+    if (this.isTitleMode || this.isPaused) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    this.cb.onHotbarWheel?.(e.deltaY > 0 ? 1 : -1);
+  };
+
   private onKeyDown = (e: KeyboardEvent) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
     if (this.isTitleMode || this.isPaused) return;
     soundEngine.unlock();
+    const kb = this.settings.keyBindings;
     this.keys.add(e.code);
-    if (e.code === 'Space') {
+
+    if (e.code === kb.jump) {
       e.preventDefault();
       const now = performance.now();
-      if (this.mode === 'creative' && now - this.lastSpaceTap < 280) {
+      if ((this.mode === 'creative' || this.mode === 'spectator') && now - this.lastSpaceTap < 280) {
         this.vitals.flying = !this.vitals.flying;
         this.showSubtitle(this.vitals.flying ? 'Flight enabled' : 'Flight disabled');
       }
       this.lastSpaceTap = now;
       this.jumpBufferTimer = 0.14;
-    }
-    if (e.code === 'F5') {
+    } else if (e.code === kb.perspective) {
       e.preventDefault();
       this.cyclePerspective();
+    } else if (e.code === kb.hideHud) {
+      e.preventDefault();
+      this.cb.onToggleHideHud?.();
+    } else if (e.code === kb.screenshot) {
+      e.preventDefault();
+      this.captureScreenshot();
+    } else if (e.code === kb.debug) {
+      e.preventDefault();
+      this.cb.onToggleDebug?.();
+    } else if (e.code === kb.drop) {
+      e.preventDefault();
+      this.cb.onDropHeld?.();
+    } else if (e.code === kb.swapOffhand) {
+      e.preventDefault();
+      this.cb.onSwapOffhand?.();
+    } else if (e.code === kb.inventory) {
+      e.preventDefault();
+      this.cb.onOpenInventory?.();
+    } else if (e.code === kb.chat) {
+      e.preventDefault();
+      this.cb.onOpenChat?.(false);
+    } else if (e.code === kb.command) {
+      e.preventDefault();
+      this.cb.onOpenChat?.(true);
+    } else if (e.code === kb.playerList) {
+      e.preventDefault();
+      this.cb.onTogglePlayerList?.(true);
     }
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === this.settings.keyBindings.playerList) {
+      this.cb.onTogglePlayerList?.(false);
+    }
   };
 
   private onMouseMove = (e: MouseEvent) => {
@@ -2160,6 +2784,7 @@ export class VoxelGameEngine {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('pointerlockchange', this.onPointerLock);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
@@ -2176,6 +2801,7 @@ export class VoxelGameEngine {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('pointerlockchange', this.onPointerLock);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);

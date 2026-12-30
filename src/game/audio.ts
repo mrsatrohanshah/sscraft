@@ -161,6 +161,54 @@ class SoundEngine {
     this.noiseBurst(0.85, 160, 0.45, 0.48);
     this.tone(110, 28, 0.65, 'sawtooth', 0.32);
   }
+
+  playNoteBlock(semitone = 0) {
+    const freq = 261.63 * Math.pow(2, (semitone % 13) / 12);
+    this.tone(freq, freq * 0.99, 0.32, 'triangle', 0.2);
+    this.tone(freq * 2, freq * 1.98, 0.16, 'sine', 0.08);
+  }
+
+  playSplash() {
+    this.noiseBurst(0.28, 920, 0.9, 0.2);
+    this.tone(440, 220, 0.12, 'sine', 0.08);
+  }
+
+  playEnchant() {
+    this.tone(523, 784, 0.24, 'sine', 0.14);
+    setTimeout(() => this.tone(659, 1046, 0.28, 'triangle', 0.12), 80);
+  }
+
+  playAnvil() {
+    this.tone(1180, 420, 0.22, 'square', 0.12);
+    this.tone(880, 620, 0.28, 'triangle', 0.15);
+  }
+
+  playTrade() {
+    this.tone(587, 880, 0.14, 'sine', 0.14);
+    setTimeout(() => this.tone(880, 1174, 0.18, 'sine', 0.12), 90);
+  }
+
+  playAchievement() {
+    this.tone(523, 523, 0.12, 'triangle', 0.14);
+    setTimeout(() => this.tone(659, 659, 0.12, 'triangle', 0.14), 100);
+    setTimeout(() => this.tone(784, 1046, 0.32, 'triangle', 0.16), 200);
+  }
+
+  playPortal() {
+    this.tone(180, 420, 0.65, 'sine', 0.14);
+    this.noiseBurst(0.55, 620, 1.8, 0.1);
+  }
+
+  playSleep() {
+    this.tone(330, 261, 0.45, 'sine', 0.1);
+    setTimeout(() => this.tone(261, 196, 0.55, 'sine', 0.1), 260);
+  }
+
+  playShieldBlock() {
+    this.noiseBurst(0.08, 320, 1.2, 0.22);
+    this.tone(320, 180, 0.12, 'square', 0.12);
+  }
 }
 
 export const soundEngine = new SoundEngine();
+

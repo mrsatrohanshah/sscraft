@@ -4,7 +4,8 @@ export interface RedstoneWorldAccess {
   getBlock: (x: number, y: number, z: number) => number;
   setBlock: (x: number, y: number, z: number, id: number, syncNetwork?: boolean) => void;
   onExplode?: (x: number, y: number, z: number) => void;
-  onSound?: (kind: 'click' | 'piston' | 'tnt') => void;
+  onSound?: (kind: 'click' | 'piston' | 'tnt' | 'note') => void;
+  onDispense?: (x: number, y: number, z: number, isDispenser: boolean) => void;
 }
 
 const DIRS = [
@@ -21,9 +22,10 @@ function posKey(x: number, y: number, z: number): string {
 }
 
 export class RedstoneEngine {
-  private activeSources = new Set<string>(); // levers, active buttons, active plates
-  private powerMap = new Map<string, number>(); // 0..15 power level
+  private activeSources = new Set<string>();
+  private powerMap = new Map<string, number>();
   private buttonTimers = new Map<string, number>();
+  private lastPoweredActuators = new Set<string>();
 
   toggleLever(x: number, y: number, z: number, world: RedstoneWorldAccess): boolean {
     const key = posKey(x, y, z);
@@ -40,6 +42,14 @@ export class RedstoneEngine {
     this.activeSources.add(key);
     this.buttonTimers.set(key, 1.2);
     world.onSound?.('click');
+    this.recomputeAround(x, y, z, world);
+  }
+
+  pulseSource(x: number, y: number, z: number, world: RedstoneWorldAccess, duration = 0.5) {
+    const key = posKey(x, y, z);
+    if (this.activeSources.has(key)) return;
+    this.activeSources.add(key);
+    this.buttonTimers.set(key, duration);
     this.recomputeAround(x, y, z, world);
   }
 
@@ -62,11 +72,9 @@ export class RedstoneEngine {
   }
 
   recomputeAround(ox: number, oy: number, oz: number, world: RedstoneWorldAccess) {
-    // BFS signal propagation within radius 18
     const visitedPower = new Map<string, number>();
     const queue: { x: number; y: number; z: number; p: number }[] = [];
 
-    // Seed all sources inside neighborhood
     const radius = 16;
     for (let x = ox - radius; x <= ox + radius; x++) {
       for (let z = oz - radius; z <= oz + radius; z++) {
@@ -74,7 +82,13 @@ export class RedstoneEngine {
           const id = world.getBlock(x, y, z);
           const key = posKey(x, y, z);
           const isTorch = id === BLOCK_ID.REDSTONE_TORCH;
-          const isActiveSwitch = (id === BLOCK_ID.LEVER || id === BLOCK_ID.BUTTON || id === BLOCK_ID.PRESSURE_PLATE) && this.activeSources.has(key);
+          const isActiveSwitch =
+            (id === BLOCK_ID.LEVER ||
+              id === BLOCK_ID.BUTTON ||
+              id === BLOCK_ID.PRESSURE_PLATE ||
+              id === BLOCK_ID.DETECTOR_RAIL ||
+              id === BLOCK_ID.TARGET_BLOCK) &&
+            this.activeSources.has(key);
           if (isTorch || isActiveSwitch) {
             visitedPower.set(key, 15);
             queue.push({ x, y, z, p: 15 });
@@ -96,9 +110,10 @@ export class RedstoneEngine {
         const nKey = posKey(nx, ny, nz);
         const isWire = nid === BLOCK_ID.REDSTONE_DUST;
         const isRepeater = nid === BLOCK_ID.REPEATER;
-        const np = isRepeater ? 15 : cur.p - 1;
+        const isComparator = nid === BLOCK_ID.COMPARATOR;
+        const np = isRepeater ? 15 : isComparator ? cur.p : cur.p - 1;
 
-        if ((isWire || isRepeater) && np > (visitedPower.get(nKey) ?? 0)) {
+        if ((isWire || isRepeater || isComparator) && np > (visitedPower.get(nKey) ?? 0)) {
           visitedPower.set(nKey, np);
           queue.push({ x: nx, y: ny, z: nz, p: np });
         } else if (nid !== BLOCK_ID.AIR && np > (visitedPower.get(nKey) ?? 0)) {
@@ -107,7 +122,6 @@ export class RedstoneEngine {
       }
     }
 
-    // Apply power updates to actuators (lamps, pistons, TNT)
     for (let x = ox - radius; x <= ox + radius; x++) {
       for (let z = oz - radius; z <= oz + radius; z++) {
         for (let y = Math.max(1, oy - 6); y <= Math.min(94, oy + 6); y++) {
@@ -117,6 +131,7 @@ export class RedstoneEngine {
 
           const id = world.getBlock(x, y, z);
           const powered = p > 0;
+          const wasPowered = this.lastPoweredActuators.has(key);
 
           if (id === BLOCK_ID.REDSTONE_LAMP && powered) {
             world.setBlock(x, y, z, BLOCK_ID.REDSTONE_LAMP_ON, true);
@@ -126,8 +141,7 @@ export class RedstoneEngine {
             world.setBlock(x, y, z, BLOCK_ID.AIR, true);
             world.onSound?.('tnt');
             world.onExplode?.(x, y, z);
-          } else if ((id === BLOCK_ID.PISTON || id === BLOCK_ID.STICKY_PISTON) && powered) {
-            // Simple upward push actuation
+          } else if ((id === BLOCK_ID.PISTON || id === BLOCK_ID.STICKY_PISTON) && powered && !wasPowered) {
             const above = world.getBlock(x, y + 1, z);
             const above2 = world.getBlock(x, y + 2, z);
             if (above !== BLOCK_ID.AIR && above !== BLOCK_ID.BEDROCK && above2 === BLOCK_ID.AIR) {
@@ -135,7 +149,14 @@ export class RedstoneEngine {
               world.setBlock(x, y + 1, z, BLOCK_ID.AIR, true);
               world.onSound?.('piston');
             }
+          } else if (id === BLOCK_ID.NOTE_BLOCK && powered && !wasPowered) {
+            world.onSound?.('note');
+          } else if ((id === BLOCK_ID.DROPPER || id === BLOCK_ID.DISPENSER) && powered && !wasPowered) {
+            world.onDispense?.(x, y, z, id === BLOCK_ID.DISPENSER);
           }
+
+          if (powered) this.lastPoweredActuators.add(key);
+          else this.lastPoweredActuators.delete(key);
         }
       }
     }

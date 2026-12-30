@@ -2,7 +2,9 @@ import JSZip from 'jszip';
 import { registry } from './registry';
 import { recipeBook } from './recipes';
 import { createWorldBackup, listPacks, savePack, saveWorld, WorldSaveData } from './storage';
-import { ImportReport, PackManifest, Recipe, WorldMetadata } from './types';
+import { inspectAnvilMca, parseNbtAuto } from './nbt';
+import { parseBedrockEntityJson } from './addons';
+import { CustomEntityDef, ImportReport, PackManifest, Recipe, WorldMetadata } from './types';
 
 // Safety bounds to protect browser from zip bombs / oversized payloads
 const MAX_ARCHIVE_FILES = 6000;
@@ -362,18 +364,47 @@ export async function importMinecraftPackage(
     if (levelDatEntry) {
       const raw = await levelDatEntry.async('uint8array');
       const info = sniffLevelDat(raw);
-      if (info.name) worldTitle = info.name;
-      if (info.seedGuess) seed = info.seedGuess;
-      notes.push(`Detected ${info.formatHint} (${raw.byteLength} bytes).`);
-      summary.push(`Inspected level.dat (${info.formatHint}).`);
+      const isBedrock = !(raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b);
+      const nbt = await parseNbtAuto(raw, isBedrock);
+      if (nbt) {
+        const rootData = (nbt.data.Data as Record<string, unknown> | undefined) ?? nbt.data;
+        if (typeof rootData.LevelName === 'string' && rootData.LevelName.trim()) {
+          worldTitle = rootData.LevelName.trim().slice(0, 42);
+        }
+        const rawSeed = rootData.RandomSeed ?? (rootData.WorldGenSettings as Record<string, unknown> | undefined)?.seed;
+        if (rawSeed !== undefined) {
+          const parsed = Math.abs(Number(String(rawSeed).slice(-9)));
+          if (Number.isFinite(parsed) && parsed > 0) seed = parsed;
+        }
+        notes.push(`Parsed NBT level.dat (${Object.keys(rootData).length} root keys).`);
+        summary.push(`Decoded level.dat NBT metadata ("${worldTitle}", seed ${seed}).`);
+      } else {
+        if (info.name) worldTitle = info.name;
+        if (info.seedGuess) seed = info.seedGuess;
+        notes.push(`Detected ${info.formatHint} (${raw.byteLength} bytes).`);
+        summary.push(`Inspected level.dat header (${info.formatHint}).`);
+      }
     }
     if (regionFiles.length > 0) {
-      notes.push(`Found ${regionFiles.length} Java Anvil .mca region file(s).`);
-      unsupported.push(`Java Anvil .mca binary chunk decoding (${regionFiles.length} files detected) is not yet built into the browser runtime. A playable world with matched seed/name was created; native terrain blocks are generated procedurally.`);
+      let totalChunks = 0;
+      const biomes = new Set<string>();
+      for (const rf of regionFiles.slice(0, 4)) {
+        try {
+          const bytes = await rf.async('uint8array');
+          const mca = await inspectAnvilMca(bytes);
+          totalChunks += mca.presentChunks;
+          mca.sampleBiomes.forEach((b) => biomes.add(b));
+        } catch {
+          // ignore unreadable region
+        }
+      }
+      notes.push(`Inspected ${regionFiles.length} Java Anvil .mca region file(s) (~${totalChunks} chunks).`);
+      if (biomes.size > 0) notes.push(`Detected biomes: ${Array.from(biomes).join(', ')}.`);
+      unsupported.push(`Full Java Anvil .mca block-palette voxel conversion (${totalChunks}+ chunks) is partial — metadata, chunk counts, and sample biomes were read, and a playable world with matched seed/name was created.`);
     }
     if (dbLdbFiles.length > 0) {
       notes.push(`Found ${dbLdbFiles.length} Bedrock LevelDB world chunk file(s).`);
-      unsupported.push(`Bedrock LevelDB (.ldb) compressed sub-chunk decoding (${dbLdbFiles.length} files detected) is not yet built into the browser runtime. A playable adapted world with matched metadata was created.`);
+      unsupported.push(`Bedrock LevelDB (.ldb) compressed SSTable sub-chunk decoding (${dbLdbFiles.length} files) is not supported in browser without a native LevelDB adapter. A playable adapted world with matched metadata was created.`);
     }
 
     const newWorld: WorldSaveData = {
@@ -485,12 +516,69 @@ export async function importMinecraftPackage(
     }
   }
 
-  // Transparent unsupported reports
-  if (scriptFiles.length > 0) {
-    unsupported.push(`Detected ${scriptFiles.length} script/command file(s) (.js/.mcfunction). Sandboxed execution of arbitrary external Bedrock/Java scripts is disabled for safety.`);
+  // 6b. Parse Bedrock entities, loot tables, spawn rules, trade tables, geo models, .mcfunction & sandboxed scripts
+  const customEntities: CustomEntityDef[] = [];
+  const scripts: { path: string; code: string }[] = [];
+  const functions: Record<string, string> = {};
+  const lootTables: Record<string, unknown> = {};
+  const spawnRules: Record<string, unknown> = {};
+  const tradeTables: Record<string, unknown> = {};
+  const geoModels: Record<string, unknown> = {};
+
+  for (const eEntry of entityFiles.slice(0, 32)) {
+    try {
+      const json = JSON.parse(await eEntry.async('text')) as Record<string, unknown>;
+      const parsed = parseBedrockEntityJson(json, packId);
+      if (parsed) customEntities.push(parsed);
+    } catch {
+      // skip invalid entity json
+    }
   }
-  if (entityFiles.length > 0) {
-    unsupported.push(`Detected ${entityFiles.length} custom entity JSON definition(s). Entity metadata is indexed, but custom skeletal geometry animations require manual adaptation.`);
+  for (const sEntry of scriptFiles.slice(0, 16)) {
+    try {
+      const code = await sEntry.async('text');
+      if (/\.mcfunction$/i.test(sEntry.name)) {
+        const fnKey = normalizePathKey(sEntry.name).split('functions/').pop()?.replace(/\.mcfunction$/i, '') || sEntry.name;
+        functions[fnKey] = code.slice(0, 16000);
+      } else if (/\.js$/i.test(sEntry.name)) {
+        scripts.push({ path: sEntry.name, code: code.slice(0, 16000) });
+      } else if (/\.ts$/i.test(sEntry.name)) {
+        warnings.push(`TypeScript script "${sEntry.name}" detected — transpile to JS to execute inside the sandbox.`);
+      }
+    } catch {
+      // skip unreadable script
+    }
+  }
+  for (const entry of entries) {
+    const p = normalizePathKey(entry.name);
+    if (!p.endsWith('.json')) continue;
+    try {
+      if (p.includes('loot_tables/') && Object.keys(lootTables).length < 24) {
+        lootTables[p.split('loot_tables/').pop() || p] = JSON.parse(await entry.async('text'));
+      } else if (p.includes('spawn_rules/') && Object.keys(spawnRules).length < 24) {
+        spawnRules[p.split('spawn_rules/').pop() || p] = JSON.parse(await entry.async('text'));
+      } else if (p.includes('trading/') && Object.keys(tradeTables).length < 16) {
+        tradeTables[p.split('trading/').pop() || p] = JSON.parse(await entry.async('text'));
+      } else if (p.endsWith('.geo.json') && Object.keys(geoModels).length < 16) {
+        geoModels[p.split('/').pop() || p] = JSON.parse(await entry.async('text'));
+      }
+    } catch {
+      // skip non-standard json
+    }
+  }
+
+  if (customEntities.length > 0) {
+    summary.push(`Parsed ${customEntities.length} Bedrock custom entity definition(s) (spawnable in-game).`);
+  }
+  if (Object.keys(functions).length > 0) {
+    summary.push(`Loaded ${Object.keys(functions).length} .mcfunction script(s) (run via /function <name>).`);
+  }
+  if (scripts.length > 0) {
+    summary.push(`Queued ${scripts.length} JS script(s) for isolated Web Worker sandbox (@minecraft/server subset).`);
+    unsupported.push('Full Bedrock @minecraft/server API & TypeScript compilation are partial — only world.sendMessage, setBlockType, spawnEntity, runCommand, dynamic properties, and break/place events run inside the safe sandbox.');
+  }
+  if (Object.keys(geoModels).length > 0) {
+    warnings.push(`Indexed ${Object.keys(geoModels).length} .geo.json model(s). Complex skeletal bone animations use simplified composite rendering.`);
   }
   if (soundFiles.length > 0) {
     warnings.push(`Detected ${soundFiles.length} custom sound file(s) (.ogg/.fsb). Procedural Web Audio remains active until audio banks are mapped.`);
@@ -522,6 +610,13 @@ export async function importMinecraftPackage(
     textureOverrides,
     customBlocks,
     customRecipes,
+    customEntities,
+    scripts,
+    functions,
+    lootTables,
+    spawnRules,
+    tradeTables,
+    geoModels,
     warnings,
     errors,
     stats: {
@@ -531,6 +626,8 @@ export async function importMinecraftPackage(
       entitiesDetected: entityFiles.length,
       structuresDetected: structureFiles.length,
       chunksDetected: regionFiles.length + dbLdbFiles.length,
+      scriptsDetected: scripts.length,
+      functionsDetected: Object.keys(functions).length,
     },
     rawManifest,
   };

@@ -15,6 +15,7 @@ interface SettingsModalProps {
   onChangeWeather: (w: WeatherType) => void;
   onChangeTime: (t: number) => void;
   onChangeDimension: (dim: DimensionId) => void;
+  onOpenControls?: () => void;
   onClose: () => void;
 }
 
@@ -39,6 +40,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeWeather,
   onChangeTime,
   onChangeDimension,
+  onOpenControls,
   onClose,
 }) => {
   const [tab, setTab] = useState<'graphics' | 'gameplay' | 'accessibility'>('graphics');
@@ -312,6 +314,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <input type="range" min={0} max={1} step={0.05} value={settings.soundVolume} onChange={(e) => update({ soundVolume: Number(e.target.value) })} className="w-full" />
                 </label>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-300">Auto-Save Interval</span>
+                    <span className="font-mono-num text-emerald-400">
+                      {settings.autoSaveMinutes === 0 ? 'Off' : `Every ${settings.autoSaveMinutes} min`}
+                    </span>
+                  </div>
+                  <input type="range" min={0} max={10} step={1} value={settings.autoSaveMinutes} onChange={(e) => update({ autoSaveMinutes: Number(e.target.value) })} className="w-full" />
+                </label>
               </div>
 
               <div className="flex flex-wrap gap-3 text-xs">
@@ -362,10 +373,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="bg-black/30 border border-white/8 rounded-lg p-4 text-xs text-slate-300 space-y-1.5">
-                <div className="font-semibold text-white">Default Key Bindings</div>
-                <p>WASD Move · Space Jump (Double-tap Fly in Creative) · Shift Sneak · Ctrl Sprint</p>
-                <p>Left Click Mine / Attack · Right Click Place / Interact / Eat · E Inventory · F5 Camera View · T Chat · Esc Pause</p>
+              <div className="bg-black/30 border border-white/8 rounded-lg p-4 text-xs text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-semibold text-white">Key Bindings & Android Touch HUD</div>
+                  <p>WASD Move · Q Drop · F Offhand · E Inventory · T Chat · / Command · F1 HUD · F2 Screenshot · F3 Debug · F5 View · Tab Players</p>
+                </div>
+                {onOpenControls && (
+                  <button
+                    type="button"
+                    onClick={onOpenControls}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0 cursor-pointer"
+                  >
+                    Customize Controls
+                  </button>
+                )}
               </div>
             </div>
           )}

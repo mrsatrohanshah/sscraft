@@ -4,7 +4,16 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { randomUUID } from 'crypto';
+import crypto, { randomUUID } from 'crypto';
+import {
+  JavaTcpSession,
+  pingBedrockServer,
+  pingJavaServer,
+  probeBedrockRakNet,
+  sanitizeHostInput,
+  sanitizePort,
+  validateSafeResourceUrl,
+} from './server/mcProtocol';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,6 +38,7 @@ interface PlayerState {
   swinging: boolean;
   health: number;
   mode: string;
+  dimension: 'overworld' | 'nether' | 'end';
   role: 'admin' | 'member';
   lastActionAt: number;
   lastMoveAt: number;
@@ -63,6 +73,7 @@ interface RoomState {
   createdAt: number;
   worldTime: number; // 0..1 day cycle
   weather: 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'dust';
+  addons: string[];
   players: Map<string, { state: PlayerState; ws: WebSocket }>;
   blockDeltas: Map<string, BlockMutation>; // key: "x,y,z"
   chatHistory: ChatMessage[];
@@ -82,6 +93,7 @@ function getOrCreateRoom(roomId: string, name?: string, seed?: number): RoomStat
       createdAt: Date.now(),
       worldTime: 0.28, // crisp morning light
       weather: 'clear',
+      addons: [],
       players: new Map(),
       blockDeltas: new Map(),
       chatHistory: [
@@ -166,6 +178,7 @@ async function startServer() {
       weather: r.weather,
       worldTime: r.worldTime,
       modifications: r.blockDeltas.size,
+      addons: r.addons,
     }));
     res.json({ rooms: list });
   });
@@ -174,11 +187,15 @@ async function startServer() {
     const rawName = sanitizeText(req.body?.name, 40);
     const rawId = sanitizeRoomId(req.body?.id || rawName.replace(/\s+/g, '-') || randomUUID().slice(0, 8));
     const seed = Number.isFinite(Number(req.body?.seed)) ? Math.floor(Number(req.body.seed)) : Math.floor(Math.random() * 99999999);
+    const addons = Array.isArray(req.body?.addons)
+      ? req.body.addons.slice(0, 12).map((a: unknown) => sanitizeText(a, 40)).filter(Boolean)
+      : [];
     if (rooms.size >= 50 && !rooms.has(rawId)) {
       res.status(429).json({ error: 'Maximum room capacity reached' });
       return;
     }
     const room = getOrCreateRoom(rawId, rawName || `World ${rawId}`, seed);
+    if (addons.length > 0) room.addons = addons;
     res.json({
       room: {
         id: room.id,
@@ -187,8 +204,134 @@ async function startServer() {
         playerCount: room.players.size,
         maxPlayers: room.maxPlayers,
         weather: room.weather,
+        addons: room.addons,
       },
     });
+  });
+
+  // ========================================================================
+  // Universal Minecraft Server Connectivity & Protocol Bridge API
+  // ========================================================================
+  const mcRate = new Map<string, { count: number; windowStart: number }>();
+  const checkMcRate = (req: express.Request): boolean => {
+    const ip = req.ip || req.socket.remoteAddress || 'anon';
+    const now = Date.now();
+    const cur = mcRate.get(ip);
+    if (!cur || now - cur.windowStart > 10_000) {
+      mcRate.set(ip, { count: 1, windowStart: now });
+      return true;
+    }
+    cur.count++;
+    return cur.count <= 25;
+  };
+
+  app.post('/api/mc/ping', async (req, res) => {
+    if (!checkMcRate(req)) {
+      res.status(429).json({ error: 'Rate limit reached. Please wait a few seconds before refreshing again.' });
+      return;
+    }
+    const host = sanitizeHostInput(req.body?.host);
+    const edition: 'java' | 'bedrock' = req.body?.edition === 'bedrock' ? 'bedrock' : 'java';
+    const port = sanitizePort(req.body?.port, edition === 'bedrock' ? 19132 : 25565);
+    if (!host) {
+      res.status(400).json({ error: 'Please provide a valid server domain or IP address.' });
+      return;
+    }
+    try {
+      const result = edition === 'bedrock'
+        ? await pingBedrockServer(host, port)
+        : await pingJavaServer(host, port);
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Ping failed.' });
+    }
+  });
+
+  app.post('/api/mc/probe-raknet', async (req, res) => {
+    if (!checkMcRate(req)) {
+      res.status(429).json({ error: 'Rate limit reached.' });
+      return;
+    }
+    const host = sanitizeHostInput(req.body?.host);
+    const port = sanitizePort(req.body?.port, 19132);
+    if (!host) {
+      res.status(400).json({ error: 'Invalid host.' });
+      return;
+    }
+    try {
+      const result = await probeBedrockRakNet(host, port);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ ok: false, latencyMs: 0, message: err instanceof Error ? err.message : 'Probe error.' });
+    }
+  });
+
+  app.post('/api/mc/resource-pack', async (req, res) => {
+    if (!checkMcRate(req)) {
+      res.status(429).json({ error: 'Rate limit reached.' });
+      return;
+    }
+    const rawUrl = String(req.body?.url ?? '').trim();
+    const expectedSha1 = typeof req.body?.sha1 === 'string' ? req.body.sha1.trim().toLowerCase() : '';
+    let parsed: URL;
+    try {
+      parsed = await validateSafeResourceUrl(rawUrl);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid resource pack URL.' });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: { 'User-Agent': 'Aethercraft-ResourceFetcher/1.0' },
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get('location');
+        if (!loc) throw new Error('Redirect without location header.');
+        const redirUrl = await validateSafeResourceUrl(new URL(loc, parsed).toString());
+        const second = await fetch(redirUrl.toString(), { signal: controller.signal, redirect: 'error' });
+        if (!second.ok) throw new Error(`Upstream HTTP ${second.status}`);
+        const buf = Buffer.from(await second.arrayBuffer());
+        if (buf.length > 25 * 1024 * 1024) throw new Error('Resource pack exceeds 25 MB safety limit.');
+        if (expectedSha1 && /^[0-9a-f]{40}$/.test(expectedSha1)) {
+          const actual = crypto.createHash('sha1').update(buf).digest('hex');
+          if (actual !== expectedSha1) throw new Error(`SHA-1 mismatch (expected ${expectedSha1.slice(0, 8)}..., got ${actual.slice(0, 8)}...)`);
+        }
+        res.setHeader('Content-Type', 'application/zip');
+        res.send(buf);
+        return;
+      }
+      if (!upstream.ok) {
+        res.status(502).json({ error: `Resource pack server returned HTTP ${upstream.status}.` });
+        return;
+      }
+      const lenHeader = Number(upstream.headers.get('content-length') || 0);
+      if (lenHeader > 25 * 1024 * 1024) {
+        res.status(413).json({ error: 'Resource pack exceeds 25 MB safety limit.' });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 25 * 1024 * 1024) {
+        res.status(413).json({ error: 'Resource pack exceeds 25 MB safety limit.' });
+        return;
+      }
+      if (expectedSha1 && /^[0-9a-f]{40}$/.test(expectedSha1)) {
+        const actual = crypto.createHash('sha1').update(buf).digest('hex');
+        if (actual !== expectedSha1) {
+          res.status(400).json({ error: `SHA-1 integrity check failed.` });
+          return;
+        }
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.send(buf);
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch resource pack.' });
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   // Mount Vite middleware in dev, static dist in prod
@@ -211,11 +354,75 @@ async function startServer() {
 
   const server = http.createServer(app);
 
-  // Attach WebSocket multiplayer server on same port at /ws
+  // Attach both Aethercraft rooms (/ws) and live Java TCP bridge (/ws-mc) cleanly via noServer routing
   const wss = new WebSocketServer({
-    server,
-    path: '/ws',
-    maxPayload: 64 * 1024, // 64 KB safety cap
+    noServer: true,
+    maxPayload: 64 * 1024,
+  });
+
+  const mcWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 32 * 1024,
+  });
+
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = (request.url || '').split('?')[0];
+    if (pathname === '/ws') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws-mc') {
+      mcWss.handleUpgrade(request, socket, head, (ws) => {
+        mcWss.emit('connection', ws, request);
+      });
+    }
+  });
+
+  mcWss.on('connection', (ws) => {
+    let session: JavaTcpSession | null = null;
+    const send = (obj: unknown) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    };
+
+    ws.on('message', (raw) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw.toString());
+        if (!msg || typeof msg !== 'object') return;
+      } catch {
+        return;
+      }
+      if (msg.type === 'connect') {
+        session?.close();
+        const host = sanitizeHostInput(msg.host);
+        const port = sanitizePort(msg.port, 25565);
+        const username = sanitizeText(msg.username || 'Explorer', 16) || 'Explorer';
+        const protocolVersion = Number.isFinite(Number(msg.protocolVersion)) ? Math.floor(Number(msg.protocolVersion)) : 767;
+        if (!host) {
+          send({ type: 'status', phase: 'error', detail: 'Invalid server host.' });
+          return;
+        }
+        session = new JavaTcpSession(protocolVersion, {
+          onStatus: (phase, detail) => send({ type: 'status', phase, detail }),
+          onChat: (sender, text) => send({ type: 'chat', sender, text }),
+          onResourcePackOffer: (offer) => send({ type: 'resource_pack', offer }),
+          onServerEvent: (kind, data) => send({ type: 'event', kind, data }),
+        });
+        session.connect(host, port, username).catch((err) => {
+          send({ type: 'status', phase: 'error', detail: err instanceof Error ? err.message : 'Connect error' });
+        });
+      } else if (msg.type === 'chat' && typeof msg.text === 'string') {
+        session?.sendChat(sanitizeText(msg.text, 240));
+      } else if (msg.type === 'disconnect') {
+        session?.close();
+        session = null;
+      }
+    });
+
+    ws.on('close', () => {
+      session?.close();
+      session = null;
+    });
   });
 
   wss.on('connection', (ws) => {
@@ -265,6 +472,7 @@ async function startServer() {
           swinging: false,
           health: 20,
           mode: sanitizeText(msg.mode || 'survival', 16),
+          dimension: msg.dimension === 'nether' || msg.dimension === 'end' ? msg.dimension : 'overworld',
           role: isFirst ? 'admin' : 'member',
           lastActionAt: Date.now(),
           lastMoveAt: Date.now(),
@@ -287,6 +495,7 @@ async function startServer() {
               seed: room.seed,
               weather: room.weather,
               worldTime: room.worldTime,
+              addons: room.addons,
             },
             players: Array.from(room.players.values()).map((p) => p.state),
             blockDeltas: Array.from(room.blockDeltas.values()),
@@ -349,6 +558,9 @@ async function startServer() {
         entry.state.health = Number.isFinite(Number(msg.health))
           ? Math.max(0, Math.min(20, Number(msg.health)))
           : entry.state.health;
+        if (msg.dimension === 'overworld' || msg.dimension === 'nether' || msg.dimension === 'end') {
+          entry.state.dimension = msg.dimension;
+        }
         entry.state.lastMoveAt = now;
 
         broadcast(
@@ -365,6 +577,7 @@ async function startServer() {
             sneaking: entry.state.sneaking,
             swinging: entry.state.swinging,
             health: entry.state.health,
+            dimension: entry.state.dimension,
           },
           playerId,
         );

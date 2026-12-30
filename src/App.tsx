@@ -1,24 +1,49 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   Backpack,
   Camera,
+  HardDrive,
   Heart,
+  Keyboard,
+  Library,
   MessageSquare,
   Pause,
   Save,
   Settings,
   Shield,
+  Sparkles,
   Upload,
   Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  AchievementsModal,
+  ControlsModal,
+  LibraryModal,
+  PlayersListOverlay,
+  StorageModal,
+  TradingModal,
+} from './components/ExtraModals';
 import { ImportModal } from './components/ImportModal';
 import { InventoryModal } from './components/InventoryModal';
+import { MobileControls } from './components/MobileControls';
+import { ServerBrowserModal } from './components/ServerBrowserModal';
 import { SettingsModal } from './components/SettingsModal';
 import { MultiplayerModal, WorldsModal } from './components/WorldsMultiplayerModals';
+import { AddonScriptSandbox } from './game/addons';
+import { soundEngine } from './game/audio';
+import { executeCommand, getCommandSuggestions } from './game/commands';
 import { VoxelGameEngine } from './game/engine';
+import {
+  ACHIEVEMENTS,
+  formatRoman,
+  loadUnlockedAchievements,
+  saveUnlockedAchievements,
+} from './game/gameplay';
+import { importMinecraftPackage } from './game/importer';
 import { MultiplayerClient } from './game/multiplayer';
 import { recipeBook } from './game/recipes';
 import { createStarterInventory, registry } from './game/registry';
@@ -43,16 +68,22 @@ import {
 import {
   ActivePanel,
   ChatMessage,
+  DEFAULT_GAME_RULES,
+  DEFAULT_KEY_BINDINGS,
+  DEFAULT_MOBILE_HUD,
   Difficulty,
   DimensionId,
   GameMode,
+  GameRules,
   GameSettings,
   HudSnapshot,
   ItemStack,
   MultiplayerRoomInfo,
   PackManifest,
   Recipe,
+  RemotePlayer,
   RenderMode,
+  VillagerTrade,
   WeatherType,
   WorldMetadata,
 } from './game/types';
@@ -86,6 +117,11 @@ const DEFAULT_SETTINGS: GameSettings = {
   highContrast: false,
   mobileControls: false,
   colorblindMode: 'none',
+  keyBindings: { ...DEFAULT_KEY_BINDINGS },
+  mobileHud: { ...DEFAULT_MOBILE_HUD },
+  autoSaveMinutes: 2,
+  hideHud: false,
+  showDebug: false,
 };
 
 const INITIAL_HUD: HudSnapshot = {
@@ -128,22 +164,50 @@ const INITIAL_HUD: HudSnapshot = {
   mpConnected: false,
   mpPlayerCount: 0,
   mpRoomName: '',
+  activeEffects: [],
+  boss: null,
+  titleBanner: null,
+  sleeping: false,
+  spawnPoint: { x: 8, y: 36, z: 15 },
+  fishingCast: false,
+  scoreboard: null,
+  temperature: '21°C',
+  xpToNext: 100,
+  offhandKey: null,
+  holdingShield: false,
 };
+
+function mergeSettings(raw: Partial<GameSettings> | null): GameSettings {
+  if (!raw) return DEFAULT_SETTINGS;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    keyBindings: { ...DEFAULT_KEY_BINDINGS, ...(raw.keyBindings ?? {}) },
+    mobileHud: { ...DEFAULT_MOBILE_HUD, ...(raw.mobileHud ?? {}) },
+    autoSaveMinutes: typeof raw.autoSaveMinutes === 'number' ? raw.autoSaveMinutes : 2,
+    hideHud: false,
+    showDebug: false,
+  };
+}
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<VoxelGameEngine | null>(null);
   const mpRef = useRef<MultiplayerClient | null>(null);
+  const sandboxRef = useRef<AddonScriptSandbox | null>(null);
+  const tagsRef = useRef<Set<string>>(new Set());
 
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
   const [activePanel, setActivePanel] = useState<ActivePanel>(null);
-  const [stationType, setStationType] = useState<Recipe['station'] | 'chest' | 'inventory'>('inventory');
+  const [stationType, setStationType] = useState<Recipe['station'] | 'chest' | 'barrel' | 'shulker' | 'inventory'>('inventory');
   const [activeChestKey, setActiveChestKey] = useState<string>('default');
+  const [tradeProfession, setTradeProfession] = useState<VillagerTrade['profession']>('farmer');
+  const [showPlayersTab, setShowPlayersTab] = useState(false);
 
   const [settings, setSettings] = useState<GameSettings>(() => {
     try {
       const raw = localStorage.getItem('aethercraft_settings');
-      if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      if (raw) return mergeSettings(JSON.parse(raw) as Partial<GameSettings>);
     } catch {
       // ignore
     }
@@ -170,6 +234,8 @@ export default function App() {
   const [worlds, setWorlds] = useState<WorldMetadata[]>([]);
   const [backups, setBackups] = useState<WorldBackupRecord[]>([]);
   const [packs, setPacks] = useState<PackManifest[]>([]);
+  const [unlockedAchievements, setUnlockedAchievements] = useState<Set<string>>(() => loadUnlockedAchievements());
+  const [scriptLogCount, setScriptLogCount] = useState(0);
 
   // Inventory & Containers (mirrored in refs for zero-stale callbacks from Three.js engine loop)
   const [inventory, setInventory] = useState<(ItemStack | null)[]>(() => createStarterInventory('survival'));
@@ -179,14 +245,29 @@ export default function App() {
   const [activeSlot, setActiveSlot] = useState(0);
 
   const invRef = useRef(inventory);
+  const offhandRef = useRef(offhand);
   const slotRef = useRef(activeSlot);
+  const packsRef = useRef(packs);
+  const modeRef = useRef(mode);
+  const settingsRef = useRef(settings);
+  const achRef = useRef(unlockedAchievements);
+  const playerNameRef = useRef('Explorer');
+  const hudRef = useRef(hud);
+
   invRef.current = inventory;
+  offhandRef.current = offhand;
   slotRef.current = activeSlot;
+  packsRef.current = packs;
+  modeRef.current = mode;
+  settingsRef.current = settings;
+  achRef.current = unlockedAchievements;
+  hudRef.current = hud;
 
   // Multiplayer & Character Customization
   const [mpConnected, setMpConnected] = useState(false);
   const [mpRoomName, setMpRoomName] = useState('');
   const [mpRooms, setMpRooms] = useState<MultiplayerRoomInfo[]>([]);
+  const [remotePlayers, setRemotePlayers] = useState<RemotePlayer[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [playerName, setPlayerName] = useState('Explorer');
@@ -194,74 +275,43 @@ export default function App() {
   const [skinColor, setSkinColor] = useState('#e0ac84');
   const [pantsColor, setPantsColor] = useState('#2b476b');
   const [toast, setToast] = useState('');
+  playerNameRef.current = playerName;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2800);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3200);
   }, []);
 
-  // Load saved worlds, backups & packs on boot
-  const refreshStorage = useCallback(async () => {
-    try {
-      const [w, b, p] = await Promise.all([listWorlds(), listBackups(), listPacks()]);
-      setWorlds(w);
-      setBackups(b);
-      setPacks(p);
-      // Register custom blocks/recipes from enabled packs
-      for (const pack of p) {
-        if (!pack.enabled) continue;
-        for (const cb of pack.customBlocks) {
-          registry.registerCustomBlock({ ...cb, packId: pack.id });
-        }
-        for (const rec of pack.customRecipes) {
-          recipeBook.registerCustom(rec);
-        }
-      }
-      if (engineRef.current) {
-        await engineRef.current.applyResourcePackTextures(p);
-      }
-    } catch {
-      // IndexedDB unavailable in restricted mode
-    }
+  const pushChatSystem = useCallback((text: string, color = '#93c5fd') => {
+    setChatMessages((prev) => [
+      ...prev.slice(-60),
+      {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'System',
+        text,
+        color,
+        timestamp: Date.now(),
+        system: true,
+      },
+    ]);
   }, []);
 
-  // Save active world state to IndexedDB
-  const persistCurrentWorld = useCallback(async () => {
-    if (!engineRef.current) return;
-    const st = engineRef.current.getStateForSave();
-    const meta: WorldMetadata = {
-      ...activeWorld,
-      seed: st.seed,
-      mode,
-      difficulty,
-      dimension: st.dimension,
-      worldTime: st.worldTime,
-      weather: st.weather,
-      lastPlayed: Date.now(),
-      modificationCount: st.deltas.length,
-      playerPos: { x: st.playerPos.x, y: st.playerPos.y, z: st.playerPos.z },
-    };
-    const saveData: WorldSaveData = {
-      meta,
-      deltas: st.deltas,
-      inventory,
-      armor,
-      offhand,
-      chests,
-      playerPos: st.playerPos,
-      health: st.health,
-      hunger: st.hunger,
-      saturation: st.saturation,
-    };
-    try {
-      await saveWorld(saveData);
-      setActiveWorld(meta);
-      setWorlds(await listWorlds());
-      showToast('World saved');
-    } catch {
-      showToast('Could not save world');
-    }
-  }, [activeWorld, armor, chests, difficulty, inventory, mode, offhand, showToast]);
+  const unlockAchievement = useCallback(
+    (id: string) => {
+      if (achRef.current.has(id)) return;
+      const def = ACHIEVEMENTS.find((a) => a.id === id);
+      if (!def) return;
+      const next = new Set(achRef.current);
+      next.add(id);
+      achRef.current = next;
+      setUnlockedAchievements(next);
+      saveUnlockedAchievements(next);
+      engineRef.current?.addXp(def.xpReward);
+      soundEngine.playAchievement();
+      showToast(`Achievement: ${def.title} (+${def.xpReward} XP)`);
+    },
+    [showToast],
+  );
 
   // Inventory helpers
   const collectItem = useCallback((key: string, count: number): boolean => {
@@ -306,8 +356,327 @@ export default function App() {
     return usedKey;
   }, []);
 
-  // Initialize Three.js Voxel Engine & WebSocket Multiplayer Client ONCE
+  const handleDropHeld = useCallback(() => {
+    const idx = slotRef.current;
+    const cur = invRef.current[idx];
+    if (!cur) return;
+    engineRef.current?.dropItemToWorld(cur.key, 1);
+    const next = [...invRef.current];
+    next[idx] = cur.count <= 1 ? null : { ...cur, count: cur.count - 1 };
+    invRef.current = next;
+    setInventory(next);
+  }, []);
+
+  const handleSwapOffhand = useCallback(() => {
+    const idx = slotRef.current;
+    const next = [...invRef.current];
+    const curHeld = next[idx];
+    next[idx] = offhandRef.current;
+    invRef.current = next;
+    offhandRef.current = curHeld;
+    setInventory(next);
+    setOffhand(curHeld);
+    soundEngine.playClick();
+  }, []);
+
+  const handleSwapSlots = useCallback((fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    const next = [...invRef.current];
+    const tmp = next[toIdx];
+    next[toIdx] = next[fromIdx];
+    next[fromIdx] = tmp;
+    invRef.current = next;
+    setInventory(next);
+  }, []);
+
+  const handleSplitStack = useCallback((idx: number) => {
+    const next = [...invRef.current];
+    const st = next[idx];
+    if (!st || st.count < 2) return;
+    const empty = next.findIndex((s) => !s);
+    if (empty < 0) return;
+    const half = Math.ceil(st.count / 2);
+    next[idx] = { ...st, count: st.count - half };
+    next[empty] = { ...st, count: half };
+    invRef.current = next;
+    setInventory(next);
+  }, []);
+
+  const handleMergeStack = useCallback((idx: number) => {
+    const next = [...invRef.current];
+    const target = next[idx];
+    if (!target) return;
+    const maxStack = registry.getItem(target.key)?.stackSize ?? 64;
+    let total = target.count;
+    for (let i = 0; i < next.length && total < maxStack; i++) {
+      if (i === idx) continue;
+      const other = next[i];
+      const targetHasEnch = target.enchantments && Object.keys(target.enchantments).length > 0;
+      const otherHasEnch = other?.enchantments && Object.keys(other.enchantments).length > 0;
+      if (other && other.key === target.key && !targetHasEnch && !otherHasEnch) {
+        const take = Math.min(maxStack - total, other.count);
+        total += take;
+        next[i] = other.count - take <= 0 ? null : { ...other, count: other.count - take };
+      }
+    }
+    next[idx] = { ...target, count: total };
+    invRef.current = next;
+    setInventory(next);
+  }, []);
+
+  const handleSortBackpack = useCallback(() => {
+    const next = [...invRef.current];
+    const bp = next.slice(9, 36).filter((s): s is ItemStack => s !== null);
+    const merged: ItemStack[] = [];
+    for (const st of bp) {
+      const maxStack = registry.getItem(st.key)?.stackSize ?? 64;
+      const stHasEnch = st.enchantments && Object.keys(st.enchantments).length > 0;
+      const existing = merged.find((m) => {
+        const mHasEnch = m.enchantments && Object.keys(m.enchantments).length > 0;
+        return m.key === st.key && !mHasEnch && !stHasEnch && m.count < maxStack;
+      });
+      if (existing) {
+        const add = Math.min(maxStack - existing.count, st.count);
+        existing.count += add;
+        if (st.count - add > 0) merged.push({ ...st, count: st.count - add });
+      } else {
+        merged.push({ ...st });
+      }
+    }
+    merged.sort((a, b) => {
+      const na = registry.getItem(a.key)?.name ?? a.key;
+      const nb = registry.getItem(b.key)?.name ?? b.key;
+      return na.localeCompare(nb);
+    });
+    for (let i = 0; i < 27; i++) {
+      next[9 + i] = merged[i] ?? null;
+    }
+    invRef.current = next;
+    setInventory(next);
+    showToast('Backpack sorted');
+  }, [showToast]);
+
+  // Execute slash commands / imported .mcfunction scripts
+  const runCommandString = useCallback(
+    (rawText: string) => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const fnMap: Record<string, string> = {};
+      for (const p of packsRef.current) {
+        if (!p.enabled || !p.functions) continue;
+        Object.assign(fnMap, p.functions);
+      }
+      const curHud = hudRef.current;
+      const result = executeCommand(rawText, {
+        playerName: playerNameRef.current,
+        playerPos: { x: curHud.vitals.x, y: curHud.vitals.y, z: curHud.vitals.z },
+        dimension: curHud.vitals.dimension,
+        gameRules: eng.getGameRules(),
+        scoreboard: curHud.scoreboard,
+        tags: tagsRef.current,
+        functions: fnMap,
+        isAdmin: true,
+        setMode: (m) => {
+          setMode(m);
+          eng.setMode(m);
+        },
+        setDifficulty: (d) => {
+          setDifficulty(d);
+          eng.setDifficulty(d);
+        },
+        setTime: (t) => eng.setTime(t),
+        setWeather: (w) => {
+          eng.setWeather(w);
+          if (mpRef.current?.connected) mpRef.current.sendEnv(w, curHud.worldTime);
+        },
+        setDimension: (d) => eng.setDimension(d),
+        giveItem: (key, count) => collectItem(key, count),
+        clearInventory: (key) => {
+          let removed = 0;
+          const next = invRef.current.map((s) => {
+            if (!s) return null;
+            if (!key || s.key === key) {
+              removed += s.count;
+              return null;
+            }
+            return s;
+          });
+          invRef.current = next;
+          setInventory(next);
+          return removed;
+        },
+        teleport: (x, y, z) => eng.teleport(x, y, z),
+        setSpawnPoint: (x, y, z) => eng.setSpawnPoint(x, y, z),
+        summonMob: (kind, x, y, z) => eng.summonMob(kind, x, y, z),
+        killEntities: (target) => eng.killEntities(target),
+        fillBlocks: (x1, y1, z1, x2, y2, z2, blockKey) => eng.fillBlocks(x1, y1, z1, x2, y2, z2, blockKey),
+        setBlockAt: (x, y, z, blockKey) => eng.setBlockAt(x, y, z, blockKey),
+        cloneBlocks: (x1, y1, z1, x2, y2, z2, dx, dy, dz) => eng.cloneBlocks(x1, y1, z1, x2, y2, z2, dx, dy, dz),
+        applyEffect: (eff, dur, amp) => eng.applyEffect(eff, dur, amp),
+        clearEffects: () => eng.clearEffects(),
+        enchantHeld: (enchId, level) => {
+          const idx = slotRef.current;
+          const cur = invRef.current[idx];
+          if (!cur) return false;
+          const next = [...invRef.current];
+          next[idx] = { ...cur, enchantments: { ...(cur.enchantments ?? {}), [enchId]: level } };
+          invRef.current = next;
+          setInventory(next);
+          soundEngine.playEnchant();
+          unlockAchievement('enchanter');
+          return true;
+        },
+        addXp: (amt, levels) => eng.addXp(amt, levels),
+        updateGameRule: (rule: keyof GameRules, value: boolean | number) => {
+          const gr = eng.getGameRules();
+          eng.setGameRules({ ...gr, [rule]: value } as GameRules);
+        },
+        setScoreboard: (sb) => eng.setScoreboard(sb),
+        playSound: (kind) => eng.playNamedSound(kind),
+        spawnParticles: (x, y, z, color) => eng.spawnPublicParticles(x, y, z, color),
+        showTitle: (title, subtitle) => eng.showTitle(title, subtitle),
+        broadcast: (text, color) => pushChatSystem(text, color),
+        locateNearest: (q) => eng.locateNearest(q),
+      });
+
+      if (result.message) {
+        pushChatSystem(result.message, result.ok ? '#86efac' : '#fda4af');
+      }
+    },
+    [collectItem, pushChatSystem, unlockAchievement],
+  );
+
+  // Command autocomplete suggestions
+  const commandSuggestions = useMemo(() => {
+    if (!chatInput.startsWith('/')) return [];
+    const fnNames = packs.filter((p) => p.enabled && p.functions).flatMap((p) => Object.keys(p.functions ?? {}));
+    return getCommandSuggestions(chatInput, fnNames);
+  }, [chatInput, packs]);
+
+  // Save settings changes & sync to engine
+  const handleSettingsChange = useCallback((next: GameSettings) => {
+    setSettings(next);
+    settingsRef.current = next;
+    engineRef.current?.applySettings(next);
+    try {
+      localStorage.setItem('aethercraft_settings', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Load saved worlds, backups & packs on boot + sync custom blocks/entities/sandbox
+  const refreshStorage = useCallback(async () => {
+    try {
+      const [w, b, p] = await Promise.all([listWorlds(), listBackups(), listPacks()]);
+      setWorlds(w);
+      setBackups(b);
+      setPacks(p);
+      packsRef.current = p;
+
+      const customEntities = [];
+      for (const pack of p) {
+        if (!pack.enabled) continue;
+        for (const cb of pack.customBlocks) {
+          registry.registerCustomBlock({ ...cb, packId: pack.id });
+        }
+        for (const rec of pack.customRecipes) {
+          recipeBook.registerCustom(rec);
+        }
+        if (pack.customEntities) {
+          customEntities.push(...pack.customEntities);
+        }
+      }
+      if (engineRef.current) {
+        engineRef.current.registerCustomEntities(customEntities);
+        await engineRef.current.applyResourcePackTextures(p);
+      }
+      sandboxRef.current?.runPackScripts(p);
+      setScriptLogCount(sandboxRef.current?.getLogs().length ?? 0);
+    } catch {
+      // IndexedDB unavailable in restricted mode
+    }
+  }, []);
+
+  // Save active world state to IndexedDB
+  const persistCurrentWorld = useCallback(
+    async (silent = false) => {
+      if (!engineRef.current) return;
+      const st = engineRef.current.getStateForSave();
+      const deltasByDim = engineRef.current.getDeltasByDim();
+      const meta: WorldMetadata = {
+        ...activeWorld,
+        seed: st.seed,
+        mode,
+        difficulty,
+        dimension: st.dimension,
+        worldTime: st.worldTime,
+        weather: st.weather,
+        lastPlayed: Date.now(),
+        modificationCount: st.deltas.length,
+        playerPos: { x: st.playerPos.x, y: st.playerPos.y, z: st.playerPos.z },
+        spawnPoint: engineRef.current.getSpawnPoint(),
+        gameRules: engineRef.current.getGameRules(),
+        enabledPackIds: packsRef.current.filter((p) => p.enabled).map((p) => p.id),
+      };
+      const saveData: WorldSaveData = {
+        meta,
+        deltas: st.deltas,
+        deltasByDim,
+        inventory: invRef.current,
+        armor,
+        offhand: offhandRef.current,
+        chests,
+        playerPos: st.playerPos,
+        spawnPoint: engineRef.current.getSpawnPoint(),
+        health: st.health,
+        hunger: st.hunger,
+        saturation: st.saturation,
+        xp: hudRef.current.vitals.xp,
+        level: hudRef.current.vitals.level,
+      };
+      try {
+        await saveWorld(saveData);
+        setActiveWorld(meta);
+        setWorlds(await listWorlds());
+        if (!silent) showToast('World saved');
+      } catch {
+        if (!silent) showToast('Could not save world');
+      }
+    },
+    [activeWorld, armor, chests, difficulty, mode, showToast],
+  );
+
+  // Auto-save timer when actively playing
   useEffect(() => {
+    if (screen !== 'playing' || settings.autoSaveMinutes <= 0) return;
+    const ms = settings.autoSaveMinutes * 60 * 1000;
+    const timer = window.setInterval(() => {
+      persistCurrentWorld(true);
+    }, ms);
+    return () => clearInterval(timer);
+  }, [screen, settings.autoSaveMinutes, persistCurrentWorld]);
+
+  // Initialize Three.js Voxel Engine, Multiplayer Client & Sandboxed Addon Worker ONCE
+  useEffect(() => {
+    const sandbox = new AddonScriptSandbox({
+      sendMessage: (text) => {
+        pushChatSystem(text, '#c084fc');
+        setScriptLogCount(sandbox.getLogs().length);
+      },
+      setBlock: (x, y, z, blockKey) => {
+        engineRef.current?.setBlockAt(x, y, z, blockKey);
+      },
+      spawnEntity: (kind, x, y, z) => {
+        engineRef.current?.summonMob(kind as Parameters<VoxelGameEngine['summonMob']>[0], x, y, z);
+      },
+      runCommand: (command) => {
+        runCommandString(command);
+      },
+      getPlayerPos: () => ({ x: hudRef.current.vitals.x, y: hudRef.current.vitals.y, z: hudRef.current.vitals.z }),
+    });
+    sandboxRef.current = sandbox;
+
     const mp = new MultiplayerClient({
       onConnect: (_selfId, _role, room) => {
         setMpConnected(true);
@@ -319,12 +688,25 @@ export default function App() {
       },
       onDisconnect: () => {
         setMpConnected(false);
+        setRemotePlayers([]);
         engineRef.current?.setMultiplayerMeta(false, '');
       },
-      onPlayersSync: (players) => engineRef.current?.syncRemotePlayers(players),
-      onPlayerJoin: (p) => engineRef.current?.upsertRemotePlayer(p),
-      onPlayerMove: (id, data) => engineRef.current?.updateRemotePlayer(id, data),
-      onPlayerLeave: (id) => engineRef.current?.removeRemotePlayer(id),
+      onPlayersSync: (players) => {
+        setRemotePlayers(players);
+        engineRef.current?.syncRemotePlayers(players);
+      },
+      onPlayerJoin: (p) => {
+        setRemotePlayers((prev) => [...prev.filter((x) => x.id !== p.id), p]);
+        engineRef.current?.upsertRemotePlayer(p);
+      },
+      onPlayerMove: (id, data) => {
+        setRemotePlayers((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+        engineRef.current?.updateRemotePlayer(id, data);
+      },
+      onPlayerLeave: (id) => {
+        setRemotePlayers((prev) => prev.filter((x) => x.id !== id));
+        engineRef.current?.removeRemotePlayer(id);
+      },
       onBlockDelta: (x, y, z, blockId) => engineRef.current?.applyRemoteBlockDelta(x, y, z, blockId),
       onChatHistory: (msgs) => setChatMessages(msgs),
       onChatMessage: (msg) => setChatMessages((prev) => [...prev.slice(-60), msg]),
@@ -344,9 +726,9 @@ export default function App() {
         onHudUpdate: (snap) => setHud(snap),
         onBlockInteract: (kind, x, y, z) => {
           setActivePanel('station');
-          if (kind === 'chest') {
-            setStationType('chest');
-            setActiveChestKey(`${x},${y},${z}`);
+          if (kind === 'chest' || kind === 'barrel' || kind === 'shulker') {
+            setStationType(kind);
+            setActiveChestKey(`${kind}:${x},${y},${z}`);
           } else {
             setStationType(kind as Recipe['station']);
           }
@@ -355,13 +737,50 @@ export default function App() {
         onCollectItem: collectItem,
         onConsumeActiveItem: consumeActiveItem,
         onGetActiveItemKey: () => invRef.current[slotRef.current]?.key ?? null,
+        onGetOffhandKey: () => offhandRef.current?.key ?? null,
         onBlockMutated: (x, y, z, blockId, sync) => {
           if (sync && mpRef.current?.connected) {
             mpRef.current.sendBlockSet(x, y, z, blockId);
           }
         },
         onPointerLockChange: () => {},
-        onMoveBroadcast: (st) => mpRef.current?.sendMove(st),
+        onHotbarWheel: (delta) => {
+          setActiveSlot((cur) => (cur + delta + 9) % 9);
+        },
+        onDropHeld: handleDropHeld,
+        onSwapOffhand: handleSwapOffhand,
+        onOpenInventory: () => {
+          setStationType('inventory');
+          setActivePanel((cur) => (cur === 'inventory' || cur === 'station' ? null : 'inventory'));
+        },
+        onOpenChat: (withSlash) => {
+          if (withSlash) setChatInput('/');
+          setActivePanel('chat');
+        },
+        onToggleHideHud: () => {
+          const next = { ...settingsRef.current, hideHud: !settingsRef.current.hideHud };
+          handleSettingsChange(next);
+        },
+        onToggleDebug: () => {
+          const next = { ...settingsRef.current, showDebug: !settingsRef.current.showDebug };
+          handleSettingsChange(next);
+        },
+        onTogglePlayerList: (open) => {
+          setShowPlayersTab((cur) => (open === undefined ? !cur : open));
+        },
+        onOpenTrade: (profession) => {
+          setTradeProfession(profession);
+          setActivePanel('trading');
+        },
+        onAchievement: unlockAchievement,
+        onBreakBlockEvent: (blockKey, x, y, z) => {
+          sandboxRef.current?.emitEvent('playerBreakBlock', { blockType: blockKey, x, y, z });
+        },
+        onPlaceBlockEvent: (blockKey, x, y, z) => {
+          sandboxRef.current?.emitEvent('playerPlaceBlock', { blockType: blockKey, x, y, z });
+        },
+        onMoveBroadcast: (st) =>
+          mpRef.current?.sendMove({ ...st, dimension: hudRef.current.vitals.dimension }),
       },
       20260719,
     );
@@ -369,23 +788,14 @@ export default function App() {
     refreshStorage();
 
     return () => {
+      sandbox.stop();
       mp.disconnect();
       engine.dispose();
       engineRef.current = null;
       mpRef.current = null;
+      sandboxRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Save settings changes & sync to engine
-  const handleSettingsChange = useCallback((next: GameSettings) => {
-    setSettings(next);
-    engineRef.current?.applySettings(next);
-    try {
-      localStorage.setItem('aethercraft_settings', JSON.stringify(next));
-    } catch {
-      // ignore
-    }
   }, []);
 
   // Pause engine when modal panels are open
@@ -401,9 +811,9 @@ export default function App() {
     engineRef.current?.setArmorPoints(total);
   }, [armor]);
 
-  // Global keyboard shortcuts (hotbar 1-9, E inventory, Esc pause, T chat, Enter start on title)
+  // Global keyboard shortcuts respecting custom remappable key bindings
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
 
       if (screen === 'title') {
@@ -416,24 +826,50 @@ export default function App() {
         return;
       }
 
+      const kb = settingsRef.current.keyBindings;
       if (e.code === 'Escape') {
         e.preventDefault();
         setActivePanel((cur) => (cur ? null : 'pause'));
-      } else if (e.code === 'KeyE') {
+      } else if (e.code === kb.inventory) {
         e.preventDefault();
         setStationType('inventory');
         setActivePanel((cur) => (cur === 'inventory' || cur === 'station' ? null : 'inventory'));
-      } else if (e.code === 'KeyT' && !activePanel) {
+      } else if (e.code === kb.chat && !activePanel) {
         e.preventDefault();
         setActivePanel('chat');
-      } else if (e.code.startsWith('Digit')) {
+      } else if (e.code === kb.command && !activePanel) {
+        e.preventDefault();
+        setChatInput('/');
+        setActivePanel('chat');
+      } else if (e.code === kb.hideHud) {
+        e.preventDefault();
+        handleSettingsChange({ ...settingsRef.current, hideHud: !settingsRef.current.hideHud });
+      } else if (e.code === kb.debug) {
+        e.preventDefault();
+        handleSettingsChange({ ...settingsRef.current, showDebug: !settingsRef.current.showDebug });
+      } else if (e.code === kb.screenshot) {
+        e.preventDefault();
+        engineRef.current?.captureScreenshot();
+      } else if (e.code === kb.playerList) {
+        e.preventDefault();
+        setShowPlayersTab(true);
+      } else if (e.code.startsWith('Digit') && !activePanel) {
         const n = parseInt(e.code.replace('Digit', ''), 10);
         if (n >= 1 && n <= 9) setActiveSlot(n - 1);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === settingsRef.current.keyBindings.playerList) {
+        setShowPlayersTab(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [activePanel, screen, handleSettingsChange]);
 
   const startGame = () => {
     setScreen('playing');
@@ -444,7 +880,6 @@ export default function App() {
   // Crafting logic
   const handleCraft = (recipe: Recipe) => {
     const next = [...inventory];
-    // Verify ingredients
     for (const ing of recipe.ingredients) {
       let need = ing.count;
       for (const s of next) {
@@ -452,7 +887,6 @@ export default function App() {
       }
       if (need > 0) return;
     }
-    // Consume ingredients
     for (const ing of recipe.ingredients) {
       let need = ing.count;
       for (let i = 0; i < next.length && need > 0; i++) {
@@ -466,7 +900,33 @@ export default function App() {
     invRef.current = next;
     setInventory(next);
     collectItem(recipe.output.key, recipe.output.count);
+    soundEngine.playClick();
+    if (recipe.output.key === 'crafting_table') unlockAchievement('bench_builder');
+    if (recipe.output.key === 'furnace') unlockAchievement('furnace_master');
+    if (recipe.output.key === 'enchanted_book') unlockAchievement('enchanter');
+    if (recipe.output.key.startsWith('potion_')) unlockAchievement('potion_brewer');
     showToast(`Crafted ${registry.getItem(recipe.output.key)?.name ?? recipe.output.key}`);
+  };
+
+  const handleVillagerTrade = (trade: VillagerTrade) => {
+    const next = [...invRef.current];
+    let need = trade.costCount;
+    const totalHave = next.reduce((s, st) => s + (st && st.key === trade.costKey ? st.count : 0), 0);
+    if (totalHave < need) return;
+    for (let i = 0; i < next.length && need > 0; i++) {
+      const s = next[i];
+      if (!s || s.key !== trade.costKey) continue;
+      const take = Math.min(s.count, need);
+      need -= take;
+      next[i] = s.count - take <= 0 ? null : { ...s, count: s.count - take };
+    }
+    invRef.current = next;
+    setInventory(next);
+    collectItem(trade.outputKey, trade.outputCount);
+    engineRef.current?.addXp(trade.xpReward);
+    soundEngine.playTrade();
+    unlockAchievement('trader');
+    showToast(`Traded for ${trade.outputCount}× ${registry.getItem(trade.outputKey)?.name ?? trade.outputKey}`);
   };
 
   const handleEquipArmor = (slotIdx: number) => {
@@ -484,7 +944,6 @@ export default function App() {
       setInventory(nextInv);
       return;
     }
-    // Otherwise unequip armor slot index
     if (slotIdx < 4 && armor[slotIdx]) {
       if (collectItem(armor[slotIdx]!.key, 1)) {
         const nextArmor = [...armor];
@@ -492,14 +951,6 @@ export default function App() {
         setArmor(nextArmor);
       }
     }
-  };
-
-  const handleSwapToHotbar = (invIdx: number, hotbarIdx: number) => {
-    const next = [...inventory];
-    const tmp = next[hotbarIdx];
-    next[hotbarIdx] = next[invIdx];
-    next[invIdx] = tmp;
-    setInventory(next);
   };
 
   const handleMoveChest = (from: 'inv' | 'chest', idx: number) => {
@@ -525,7 +976,7 @@ export default function App() {
   };
 
   // World management actions
-  const handleCreateWorld = async (name: string, seed: number, m: GameMode, d: Difficulty) => {
+  const handleCreateWorld = async (name: string, seed: number, m: GameMode, d: Difficulty, seedProfileId?: string) => {
     const id = `w_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const starter = createStarterInventory(m);
     const meta: WorldMetadata = {
@@ -540,6 +991,8 @@ export default function App() {
       worldTime: 0.28,
       weather: 'clear',
       modificationCount: 0,
+      gameRules: { ...DEFAULT_GAME_RULES },
+      seedProfileId,
     };
     const data: WorldSaveData = {
       meta,
@@ -559,7 +1012,10 @@ export default function App() {
     setDifficulty(d);
     setInventory(starter);
     setArmor([null, null, null, null]);
+    setOffhand(null);
     setChests({});
+    engineRef.current?.loadDeltasByDim({ overworld: [], nether: [], end: [] });
+    engineRef.current?.setGameRules({ ...DEFAULT_GAME_RULES });
     engineRef.current?.loadWorldState(seed, 'overworld', m, d, [], 0.28, 'clear');
     await refreshStorage();
     startGame();
@@ -576,6 +1032,13 @@ export default function App() {
     setArmor(data.armor || [null, null, null, null]);
     setOffhand(data.offhand || null);
     setChests(data.chests || {});
+    engineRef.current?.loadDeltasByDim(data.deltasByDim);
+    if (data.spawnPoint) {
+      engineRef.current?.setSpawnPoint(data.spawnPoint.x, data.spawnPoint.y, data.spawnPoint.z);
+    }
+    if (data.meta.gameRules) {
+      engineRef.current?.setGameRules(data.meta.gameRules);
+    }
     engineRef.current?.loadWorldState(
       data.meta.seed,
       data.meta.dimension,
@@ -600,16 +1063,38 @@ export default function App() {
     showToast('Exported .mcworld archive');
   };
 
-  const timeLabel = `${Math.floor(hud.worldTime * 24).toString().padStart(2, '0')}:${Math.floor((hud.worldTime * 24 % 1) * 60)
+  const handleInstallSamplePack = async (file: File) => {
+    const report = await importMinecraftPackage(file, activeWorld.id);
+    await refreshStorage();
+    if (report.success) {
+      unlockAchievement('addon_installer');
+      showToast(`Installed ${report.pack?.name ?? file.name}`);
+    } else {
+      showToast(report.errors[0] ?? 'Sample install failed');
+    }
+  };
+
+  const timeLabel = `${Math.floor(hud.worldTime * 24).toString().padStart(2, '0')}:${Math.floor(((hud.worldTime * 24) % 1) * 60)
     .toString()
     .padStart(2, '0')}`;
+
+  const facingLabel = (() => {
+    const deg = (((hud.vitals.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    if (deg >= 315 || deg < 45) return 'South (+Z)';
+    if (deg < 135) return 'East (+X)';
+    if (deg < 225) return 'North (-Z)';
+    return 'West (-X)';
+  })();
+
+  const offhandItem = offhand ? registry.getItem(offhand.key) : undefined;
+  const activeInvStack = inventory[activeSlot];
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0b0e11] text-[#eef2f0]">
       {/* Isolated WebGL2 Canvas Mount (zero React re-render churn) */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Damage / Lightning Screen Flashes */}
+      {/* Damage / Lightning / Sleep Overlays */}
       {hud.hitFlash > 0.02 && (
         <div
           className="pointer-events-none absolute inset-0 z-10 border-[18px] border-red-600/70"
@@ -621,6 +1106,13 @@ export default function App() {
           className="pointer-events-none absolute inset-0 z-10 bg-sky-100"
           style={{ opacity: hud.lightningFlash * 0.35 }}
         />
+      )}
+      {hud.sleeping && (
+        <div className="pointer-events-none absolute inset-0 z-30 bg-[#050811]/75 flex items-center justify-center">
+          <div className="text-sm font-display tracking-widest uppercase text-slate-200">
+            Resting until dawn...
+          </div>
+        </div>
       )}
 
       {/* Subtle Underwater Tint */}
@@ -636,12 +1128,13 @@ export default function App() {
           {/* Top Quiet Context */}
           <div className="flex items-center justify-between text-xs text-slate-200/85">
             <span>{activeWorld.name} · Seed {activeWorld.seed}</span>
-            <span>{packs.filter((p) => p.enabled).length} Packs Active</span>
+            <span>
+              {packs.filter((p) => p.enabled).length} Packs · {unlockedAchievements.size}/{ACHIEVEMENTS.length} Achievements
+            </span>
           </div>
 
           {/* Center Lockup & Primary Actions */}
           <div className="pointer-events-auto flex flex-col items-center text-center gap-6 my-auto">
-            {/* Bespoke Inline SVG Title Lockup */}
             <svg viewBox="0 0 640 132" className="w-[min(560px,86vw)] h-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]" aria-label="Aethercraft">
               <defs>
                 <linearGradient id="acMetal" x1="0" y1="0" x2="0" y2="1">
@@ -654,7 +1147,6 @@ export default function App() {
                   <stop offset="100%" stopColor="#22a65a" />
                 </linearGradient>
               </defs>
-              {/* Isometric Voxel Emblem */}
               <g transform="translate(320, 26)">
                 <polygon points="0,-20 22,-8 0,4 -22,-8" fill="url(#acTop)" />
                 <polygon points="-22,-8 0,4 0,24 -22,12" fill="#2c6f46" />
@@ -676,7 +1168,7 @@ export default function App() {
             </svg>
 
             <p className="text-sm text-slate-200/90 max-w-md drop-shadow">
-              Procedural PBR voxel sandbox with redstone automation, weather, live multiplayer, and Minecraft package importing.
+              Cross-platform PBR voxel sandbox with dimensions, bosses, redstone automation, live multiplayer, and Bedrock addon importing.
             </p>
 
             {/* Primary CTA */}
@@ -719,116 +1211,193 @@ export default function App() {
 
             {/* Secondary Menu Bar */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                onClick={() => setActivePanel('worlds')}
-                className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
+              <button onClick={() => setActivePanel('worlds')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Worlds
               </button>
-              <button
-                onClick={() => setActivePanel('multiplayer')}
-                className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
-                Multiplayer
+              <button onClick={() => setActivePanel('servers')} className="px-4 py-2 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Server Browser
               </button>
-              <button
-                onClick={() => setActivePanel('import')}
-                className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
-                Import Content
+              <button onClick={() => setActivePanel('multiplayer')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Private Rooms
               </button>
-              <button
-                onClick={() => setActivePanel('character')}
-                className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
-                Character
+              <button onClick={() => setActivePanel('import')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Add-ons
               </button>
-              <button
-                onClick={() => setActivePanel('settings')}
-                className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
+              <button onClick={() => setActivePanel('library')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Library
+              </button>
+              <button onClick={() => setActivePanel('achievements')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Achievements
+              </button>
+              <button onClick={() => setActivePanel('controls')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Controls
+              </button>
+              <button onClick={() => setActivePanel('settings')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Settings
               </button>
             </div>
           </div>
 
-          {/* Flat Control Hint Footer */}
           <div className="text-center text-xs text-slate-200/80 tracking-wide">
-            WASD Move · Space Jump · Left Click Mine · Right Click Place · E Inventory · F5 View · Esc Pause
+            WASD Move · Q Drop · F Offhand · E Inventory · T Chat · / Command · F1 HUD · F3 Debug · F5 View · Tab Players
           </div>
         </div>
       )}
 
       {/* ================================================================= */}
-      {/* ACTIVE GAMEPLAY HUD (Minimal, Zero Occlusion, No backdrop-blur)    */}
+      {/* ACTIVE GAMEPLAY HUD (Respects F1 hideHud, Zero backdrop-blur)     */}
       {/* ================================================================= */}
-      {screen === 'playing' && (
+      {screen === 'playing' && !settings.hideHud && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
           {/* Top Row */}
           <div className="flex items-start justify-between gap-4">
             {/* Compact Top-Left World Readout */}
-            <div className="bg-[#0b0e11]/72 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono-num">
-              <span>
-                {Math.floor(hud.vitals.x)}, {Math.floor(hud.vitals.y)}, {Math.floor(hud.vitals.z)}
-              </span>
-              <span className="mx-1.5 text-slate-500">·</span>
-              <span className="capitalize">{hud.vitals.biome}</span>
-              <span className="mx-1.5 text-slate-500">·</span>
-              <span>{timeLabel}</span>
-              <span className="mx-1.5 text-slate-500">·</span>
-              <span className="capitalize">{hud.weather}</span>
-              <span className="mx-1.5 text-slate-500">·</span>
-              <span>{hud.fps} FPS</span>
-              {mpConnected && (
-                <>
-                  <span className="mx-1.5 text-slate-500">·</span>
-                  <span className="text-emerald-400">{hud.mpPlayerCount} Online</span>
-                </>
+            <div className="space-y-2">
+              <div className="bg-[#0b0e11]/72 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono tabular-nums">
+                <span>
+                  {Math.floor(hud.vitals.x)}, {Math.floor(hud.vitals.y)}, {Math.floor(hud.vitals.z)}
+                </span>
+                <span className="mx-1.5 text-slate-500">·</span>
+                <span className="capitalize">{hud.vitals.biome}</span>
+                <span className="mx-1.5 text-slate-500">·</span>
+                <span>{hud.temperature}</span>
+                <span className="mx-1.5 text-slate-500">·</span>
+                <span>{timeLabel}</span>
+                <span className="mx-1.5 text-slate-500">·</span>
+                <span className="capitalize">{hud.weather}</span>
+                <span className="mx-1.5 text-slate-500">·</span>
+                <span>{hud.fps} FPS</span>
+                {mpConnected && (
+                  <>
+                    <span className="mx-1.5 text-slate-500">·</span>
+                    <span className="text-emerald-400">{hud.mpPlayerCount} Online</span>
+                  </>
+                )}
+              </div>
+
+              {/* F3 Debug Overlay */}
+              {settings.showDebug && (
+                <div className="bg-[#0b0e11]/82 border border-white/12 rounded-lg p-3 text-[11px] font-mono tabular-nums text-slate-200 space-y-0.5 max-w-[280px]">
+                  <div className="text-emerald-400 font-semibold mb-1">Aethercraft Debug (F3)</div>
+                  <div>Dimension: {hud.vitals.dimension} · Seed: {activeWorld.seed}</div>
+                  <div>Facing: {facingLabel}</div>
+                  <div>Chunks: {hud.loadedChunks} · Entities: {hud.entityCount}</div>
+                  <div>Spawn: {hud.spawnPoint.x}, {hud.spawnPoint.y}, {hud.spawnPoint.z}</div>
+                  <div>Flying: {String(hud.vitals.flying)} · Ground: {String(hud.vitals.onGround)}</div>
+                  <div>Fishing: {hud.fishingCast ? 'Cast' : 'Idle'} · Shield: {hud.holdingShield ? 'Raised' : 'Off'}</div>
+                </div>
+              )}
+
+              {/* Active Potion Effects */}
+              {hud.activeEffects.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {hud.activeEffects.map((eff) => (
+                    <div
+                      key={eff.id}
+                      className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-white/12 bg-[#0b0e11]/80 text-[11px] font-mono tabular-nums"
+                    >
+                      <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: eff.color }} />
+                      <span className="text-white">{eff.name} {formatRoman(eff.amplifier + 1)}</span>
+                      <span className="text-slate-400">{Math.ceil(eff.remaining)}s</span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
 
-            {/* Compact Top-Right Utility Buttons */}
-            <div className="pointer-events-auto flex items-center gap-1.5">
-              <button
-                onClick={() => {
-                  setStationType('inventory');
-                  setActivePanel('inventory');
-                }}
-                className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
-                title="Inventory (E)"
-              >
-                <Backpack className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => engineRef.current?.cyclePerspective()}
-                className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
-                title="Camera Perspective (F5)"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setActivePanel('chat')}
-                className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
-                title="Multiplayer Chat (T)"
-              >
-                <MessageSquare className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => handleSettingsChange({ ...settings, muted: !settings.muted })}
-                className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
-                title="Toggle Audio"
-              >
-                {settings.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                onClick={() => setActivePanel('pause')}
-                className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
-                title="Pause (Esc)"
-              >
-                <Pause className="w-4 h-4" />
-              </button>
+            {/* Boss Health Bar (Top Center) */}
+            {hud.boss && (
+              <div className="flex-1 max-w-md mx-auto bg-[#0b0e11]/82 border border-purple-400/40 rounded-lg px-4 py-2">
+                <div className="flex justify-between text-xs font-semibold text-purple-200 mb-1">
+                  <span>{hud.boss.name}</span>
+                  <span className="font-mono tabular-nums">
+                    {Math.ceil(hud.boss.health)}/{hud.boss.maxHealth}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-purple-600 to-fuchsia-400 transition-all"
+                    style={{ width: `${Math.max(0, Math.min(100, (hud.boss.health / hud.boss.maxHealth) * 100))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Right Utility Buttons & Scoreboard */}
+            <div className="flex flex-col items-end gap-2">
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    setStationType('inventory');
+                    setActivePanel('inventory');
+                  }}
+                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title="Inventory (E)"
+                >
+                  <Backpack className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => engineRef.current?.cyclePerspective()}
+                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title="Camera Perspective (F5)"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setActivePanel('chat')}
+                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title="Chat & Commands (T / /)"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSettingsChange({ ...settings, muted: !settings.muted })}
+                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title="Toggle Audio"
+                >
+                  {settings.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
+                  onClick={() => setActivePanel('pause')}
+                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title="Pause (Esc)"
+                >
+                  <Pause className="w-4 h-4" />
+                </button>
+              </div>
+
+              {hud.scoreboard && (
+                <div className="bg-[#0b0e11]/80 border border-white/12 rounded-lg px-3 py-2 text-xs min-w-[160px]">
+                  <div className="font-semibold text-amber-300 border-b border-white/10 pb-1 mb-1">
+                    {hud.scoreboard.objective}
+                  </div>
+                  {hud.scoreboard.entries.map((entry) => (
+                    <div key={entry.name} className="flex justify-between gap-4 font-mono tabular-nums">
+                      <span className="text-slate-200">{entry.name}</span>
+                      <span className="text-emerald-400">{entry.score}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Center Title Banner (/title) */}
+          {hud.titleBanner && (
+            <div
+              className="pointer-events-none fixed inset-x-0 top-[28%] text-center"
+              style={{ opacity: hud.titleBanner.alpha }}
+            >
+              <div className="font-display text-3xl sm:text-5xl font-bold tracking-wider text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
+                {hud.titleBanner.title}
+              </div>
+              {hud.titleBanner.subtitle && (
+                <div className="text-sm sm:text-base text-amber-200 mt-1 drop-shadow">
+                  {hud.titleBanner.subtitle}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Center Crosshair & Target Readout */}
           {activePanel === null && !hud.vitals.dead && (
@@ -841,7 +1410,7 @@ export default function App() {
                 <div className="absolute top-[54%] text-xs text-slate-100 bg-[#0b0e11]/72 border border-white/10 px-2.5 py-1 rounded-md font-medium">
                   {hud.targetBlock.name}
                   {hud.targetBlock.power > 0 && (
-                    <span className="ml-1.5 text-red-400 font-mono-num">P{hud.targetBlock.power}</span>
+                    <span className="ml-1.5 text-red-400 font-mono tabular-nums">P{hud.targetBlock.power}</span>
                   )}
                 </div>
               )}
@@ -856,135 +1425,153 @@ export default function App() {
             </div>
           )}
 
-          {/* Subtitle / Status Line */}
-          <div className="flex flex-col items-center gap-2">
+          {/* Bottom HUD Stack: Status / Vitals / XP Bar / Offhand + Hotbar */}
+          <div className="flex flex-col items-center gap-1.5">
             {(toast || (settings.subtitles && hud.subtitle)) && (
-              <div className="text-xs text-white bg-[#0b0e11]/78 border border-white/12 px-3 py-1 rounded-md">
+              <div className="text-xs text-white bg-[#0b0e11]/80 border border-white/12 px-3 py-1 rounded-md">
                 {toast || hud.subtitle}
               </div>
             )}
 
-            {/* Survival Vitals */}
             {mode !== 'creative' && mode !== 'spectator' && (
-              <div className="flex items-center justify-between w-[min(460px,92vw)] px-1 text-xs font-mono-num">
-                <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1 text-rose-400 bg-[#0b0e11]/72 px-2 py-0.5 rounded border border-white/8">
-                    <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                    {Math.ceil(hud.vitals.health)}/{hud.vitals.maxHealth}
-                  </span>
-                  {hud.vitals.armor > 0 && (
-                    <span className="flex items-center gap-1 text-sky-300 bg-[#0b0e11]/72 px-2 py-0.5 rounded border border-white/8">
-                      <Shield className="w-3.5 h-3.5" />
-                      {hud.vitals.armor}
+              <div className="w-[min(480px,92vw)] space-y-1">
+                <div className="flex items-center justify-between px-1 text-xs font-mono tabular-nums">
+                  <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 text-rose-400 bg-[#0b0e11]/75 px-2 py-0.5 rounded border border-white/8">
+                      <Heart className="w-3.5 h-3.5 fill-rose-500" />
+                      {Math.ceil(hud.vitals.health)}/{hud.vitals.maxHealth}
                     </span>
-                  )}
+                    {hud.vitals.armor > 0 && (
+                      <span className="flex items-center gap-1 text-sky-300 bg-[#0b0e11]/75 px-2 py-0.5 rounded border border-white/8">
+                        <Shield className="w-3.5 h-3.5" />
+                        {hud.vitals.armor}
+                      </span>
+                    )}
+                    {hud.holdingShield && (
+                      <span className="text-emerald-300 bg-[#0b0e11]/75 px-2 py-0.5 rounded border border-emerald-400/35">
+                        Blocking
+                      </span>
+                    )}
+                    {hud.vitals.oxygen < 20 && (
+                      <span className="text-cyan-300 bg-[#0b0e11]/75 px-2 py-0.5 rounded border border-white/8">
+                        O2 {Math.ceil(hud.vitals.oxygen)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-emerald-400">Lv.{hud.vitals.level}</span>
+                  <span className="text-amber-300 bg-[#0b0e11]/75 px-2 py-0.5 rounded border border-white/8">
+                    Food {Math.ceil(hud.vitals.hunger)}/20
+                  </span>
                 </div>
-                <span className="text-emerald-400">Lv.{hud.vitals.level}</span>
-                <span className="text-amber-300 bg-[#0b0e11]/72 px-2 py-0.5 rounded border border-white/8">
-                  Food {Math.ceil(hud.vitals.hunger)}/20
-                </span>
+                <div className="h-1 rounded-full bg-[#0b0e11]/85 border border-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 transition-all"
+                    style={{ width: `${Math.min(100, (hud.vitals.xp / Math.max(1, hud.xpToNext)) * 100)}%` }}
+                  />
+                </div>
               </div>
             )}
 
-            {/* 9-Slot Interactive Hotbar */}
-            <div className="pointer-events-auto flex items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-xl shadow-xl">
-              {inventory.slice(0, 9).map((st, idx) => {
-                const item = st ? registry.getItem(st.key) : undefined;
-                const active = activeSlot === idx;
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => setActiveSlot(idx)}
-                    className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
-                      active
-                        ? 'bg-emerald-500/22 border-emerald-400 scale-[1.04]'
-                        : 'bg-black/35 border-white/8 hover:border-white/25'
-                    }`}
-                    title={item?.name ?? `Slot ${idx + 1}`}
-                  >
-                    <span className="absolute top-0.5 left-1 text-[9px] font-mono-num text-slate-400">{idx + 1}</span>
-                    {item && (
-                      <span
-                        className="w-6 h-6 sm:w-7 sm:h-7 rounded-sm border border-black/35"
-                        style={{
-                          background: item.accent
-                            ? `linear-gradient(135deg, ${item.color} 55%, ${item.accent} 100%)`
-                            : item.color,
-                        }}
-                      />
-                    )}
-                    {st && st.count > 1 && (
-                      <span className="absolute bottom-0.5 right-1 text-[10px] font-mono-num font-bold text-white drop-shadow">
-                        {st.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            {/* Offhand + 9-Slot Interactive Hotbar */}
+            <div className="pointer-events-auto flex items-center gap-2">
+              {offhand && (
+                <button
+                  onClick={handleSwapOffhand}
+                  className="relative w-11 h-11 rounded-lg border border-sky-400/45 bg-[#0b0e11]/85 flex items-center justify-center cursor-pointer"
+                  title={`Offhand: ${offhandItem?.name ?? offhand.key} (F to swap)`}
+                >
+                  <span className="absolute top-0.5 left-1 text-[8px] font-mono text-sky-300">F</span>
+                  <span
+                    className="w-6 h-6 rounded-sm border border-black/35"
+                    style={{ backgroundColor: offhandItem?.color ?? '#64748b' }}
+                  />
+                </button>
+              )}
+              <div className="flex items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-xl shadow-xl">
+                {inventory.slice(0, 9).map((st, idx) => {
+                  const item = st ? registry.getItem(st.key) : undefined;
+                  const active = activeSlot === idx;
+                  const hasEnch = Boolean(st?.enchantments && Object.keys(st.enchantments).length > 0);
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => setActiveSlot(idx)}
+                      className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/22 border-emerald-400 scale-[1.04]'
+                          : hasEnch
+                            ? 'bg-[#1c1330]/80 border-purple-400/45'
+                            : 'bg-black/35 border-white/8 hover:border-white/25'
+                      }`}
+                      title={item?.name ?? `Slot ${idx + 1}`}
+                    >
+                      <span className="absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">{idx + 1}</span>
+                      {hasEnch && <Sparkles className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-purple-300" />}
+                      {item && (
+                        <span
+                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-sm border border-black/35"
+                          style={{
+                            background: item.accent
+                              ? `linear-gradient(135deg, ${item.color} 55%, ${item.accent} 100%)`
+                              : item.color,
+                          }}
+                        />
+                      )}
+                      {st && st.count > 1 && (
+                        <span className="absolute bottom-0.5 right-1 text-[10px] font-mono tabular-nums font-bold text-white drop-shadow">
+                          {st.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            {activeInvStack && (
+              <div className="text-[11px] text-slate-300/85">
+                {activeInvStack.customName ?? registry.getItem(activeInvStack.key)?.name ?? activeInvStack.key}
+              </div>
+            )}
           </div>
 
-          {/* Mobile Touch Controls Overlay */}
+          {/* Customizable Android Multi-Touch Controls */}
           {settings.mobileControls && activePanel === null && (
-            <div className="pointer-events-none fixed inset-x-4 bottom-24 flex items-end justify-between z-20">
-              <div className="pointer-events-auto grid grid-cols-3 gap-1.5">
-                <div />
-                <button
-                  onPointerDown={() => engineRef.current?.setTouchInput(0, -1)}
-                  onPointerUp={() => engineRef.current?.setTouchInput(0, 0)}
-                  onPointerLeave={() => engineRef.current?.setTouchInput(0, 0)}
-                  className="w-12 h-12 bg-[#0b0e11]/75 border border-white/20 rounded-lg text-white text-sm"
-                >
-                  ▲
-                </button>
-                <div />
-                <button
-                  onPointerDown={() => engineRef.current?.setTouchInput(-1, 0)}
-                  onPointerUp={() => engineRef.current?.setTouchInput(0, 0)}
-                  className="w-12 h-12 bg-[#0b0e11]/75 border border-white/20 rounded-lg text-white text-sm"
-                >
-                  ◀
-                </button>
-                <button
-                  onPointerDown={() => engineRef.current?.setTouchInput(0, 1)}
-                  onPointerUp={() => engineRef.current?.setTouchInput(0, 0)}
-                  className="w-12 h-12 bg-[#0b0e11]/75 border border-white/20 rounded-lg text-white text-sm"
-                >
-                  ▼
-                </button>
-                <button
-                  onPointerDown={() => engineRef.current?.setTouchInput(1, 0)}
-                  onPointerUp={() => engineRef.current?.setTouchInput(0, 0)}
-                  className="w-12 h-12 bg-[#0b0e11]/75 border border-white/20 rounded-lg text-white text-sm"
-                >
-                  ▶
-                </button>
-              </div>
-              <div className="pointer-events-auto flex flex-col gap-2">
-                <button
-                  onClick={() => engineRef.current?.triggerJump()}
-                  className="px-4 py-3 bg-[#0b0e11]/75 border border-white/20 rounded-lg text-xs text-white"
-                >
-                  Jump
-                </button>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => engineRef.current?.triggerPrimaryAction()}
-                    className="px-4 py-3 bg-red-600/80 border border-white/20 rounded-lg text-xs text-white"
-                  >
-                    Break
-                  </button>
-                  <button
-                    onClick={() => engineRef.current?.triggerSecondaryAction()}
-                    className="px-4 py-3 bg-emerald-600/80 border border-white/20 rounded-lg text-xs text-white"
-                  >
-                    Place
-                  </button>
-                </div>
-              </div>
-            </div>
+            <MobileControls
+              config={settings.mobileHud}
+              sneaking={hud.vitals.sneaking}
+              sprinting={hud.vitals.sprinting}
+              onMove={(x, y) => engineRef.current?.setTouchInput(x, y)}
+              onLook={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
+              onJump={() => engineRef.current?.triggerJump()}
+              onBreakStart={() => {
+                engineRef.current?.triggerPrimaryAction();
+                engineRef.current?.setTouchMining(true);
+              }}
+              onBreakEnd={() => engineRef.current?.setTouchMining(false)}
+              onPlace={() => engineRef.current?.triggerSecondaryAction()}
+              onToggleSneak={() => engineRef.current?.setTouchSneak(!hud.vitals.sneaking)}
+              onToggleSprint={() => engineRef.current?.setTouchSprint(!hud.vitals.sprinting)}
+              onDrop={handleDropHeld}
+              onOpenInventory={() => {
+                setStationType('inventory');
+                setActivePanel('inventory');
+              }}
+              onCyclePerspective={() => engineRef.current?.cyclePerspective()}
+            />
           )}
         </div>
+      )}
+
+      {/* Tab Multiplayer Player List Overlay */}
+      {screen === 'playing' && showPlayersTab && (
+        <PlayersListOverlay
+          roomName={mpRoomName}
+          localName={playerName}
+          localHealth={Math.ceil(hud.vitals.health)}
+          localMode={mode}
+          remotePlayers={remotePlayers}
+          packs={packs}
+        />
       )}
 
       {/* ================================================================= */}
@@ -999,7 +1586,7 @@ export default function App() {
             <p className="text-xs text-slate-300">
               {mode === 'hardcore'
                 ? 'Hardcore worlds end on death. You can start a new world or switch mode.'
-                : 'Return to spawn with fresh vitality.'}
+                : `Respawn at ${hud.spawnPoint.x}, ${hud.spawnPoint.y}, ${hud.spawnPoint.z}.`}
             </p>
             <div className="flex flex-col gap-2">
               {mode !== 'hardcore' && (
@@ -1069,20 +1656,35 @@ export default function App() {
               ))}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={persistCurrentWorld} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+              <button onClick={() => persistCurrentWorld(false)} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
                 <Save className="w-3.5 h-3.5" /> Save World
+              </button>
+              <button onClick={() => engineRef.current?.captureScreenshot()} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Camera className="w-3.5 h-3.5" /> Screenshot (F2)
               </button>
               <button onClick={() => setActivePanel('worlds')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg cursor-pointer">
                 Worlds
               </button>
-              <button onClick={() => setActivePanel('import')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> Import Content
+              <button onClick={() => setActivePanel('servers')} className="py-2 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Users className="w-3.5 h-3.5" /> Servers
               </button>
               <button onClick={() => setActivePanel('multiplayer')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                <Users className="w-3.5 h-3.5" /> Multiplayer
+                <Users className="w-3.5 h-3.5" /> Rooms
               </button>
-              <button onClick={() => setActivePanel('character')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg cursor-pointer">
-                Character
+              <button onClick={() => setActivePanel('import')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" /> Add-ons
+              </button>
+              <button onClick={() => setActivePanel('library')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Library className="w-3.5 h-3.5" /> Library
+              </button>
+              <button onClick={() => setActivePanel('achievements')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Award className="w-3.5 h-3.5" /> Achievements
+              </button>
+              <button onClick={() => setActivePanel('controls')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Keyboard className="w-3.5 h-3.5" /> Controls
+              </button>
+              <button onClick={() => setActivePanel('storage')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <HardDrive className="w-3.5 h-3.5" /> Storage
               </button>
               <button onClick={() => setActivePanel('settings')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
                 <Settings className="w-3.5 h-3.5" /> Settings
@@ -1090,7 +1692,7 @@ export default function App() {
             </div>
             <button
               onClick={() => {
-                persistCurrentWorld();
+                persistCurrentWorld(false);
                 setActivePanel(null);
                 setScreen('title');
               }}
@@ -1103,19 +1705,19 @@ export default function App() {
       )}
 
       {/* ================================================================= */}
-      {/* CHAT PANEL                                                        */}
+      {/* CHAT & COMMAND PANEL (Live Autocomplete)                          */}
       {/* ================================================================= */}
       {activePanel === 'chat' && (
-        <div className="fixed bottom-24 left-4 z-40 w-[min(420px,92vw)] bg-[#0b0e11]/92 border border-white/15 rounded-xl overflow-hidden shadow-2xl">
+        <div className="fixed bottom-24 left-4 z-40 w-[min(460px,92vw)] bg-[#0b0e11]/94 border border-white/15 rounded-xl overflow-hidden shadow-2xl">
           <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 text-xs text-slate-300">
-            <span>{mpConnected ? `Room: ${mpRoomName}` : 'Local Chat (Join Multiplayer to sync)'}</span>
+            <span>{mpConnected ? `Room: ${mpRoomName}` : 'Chat & Commands (/help for list)'}</span>
             <button onClick={() => setActivePanel(null)} className="text-slate-400 hover:text-white cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="max-h-52 overflow-y-auto p-3 space-y-1.5 text-xs">
             {chatMessages.length === 0 ? (
-              <p className="text-slate-500">No messages yet.</p>
+              <p className="text-slate-500">Type a message or try /help, /give diamond 8, /summon warden, /dimension end.</p>
             ) : (
               chatMessages.map((m) => (
                 <div key={m.id}>
@@ -1127,15 +1729,37 @@ export default function App() {
               ))
             )}
           </div>
+          {commandSuggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1 px-3 py-2 border-t border-white/8 bg-black/50">
+              {commandSuggestions.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setChatInput(s)}
+                  className="px-2 py-0.5 rounded bg-white/8 hover:bg-emerald-600/40 text-[11px] font-mono text-emerald-200 cursor-pointer"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               const text = chatInput.trim();
               if (!text) return;
-              if (mpRef.current?.connected) {
+              if (text.startsWith('/')) {
+                runCommandString(text);
+                if (mpRef.current?.connected && (/^\/(weather|time)\s/i.test(text))) {
+                  mpRef.current.sendChat(text);
+                }
+              } else if (mpRef.current?.connected) {
                 mpRef.current.sendChat(text);
               } else {
-                setChatMessages((p) => [...p, { id: String(Date.now()), sender: playerName, text, color: playerColor, timestamp: Date.now() }]);
+                setChatMessages((p) => [
+                  ...p,
+                  { id: String(Date.now()), sender: playerName, text, color: playerColor, timestamp: Date.now() },
+                ]);
               }
               setChatInput('');
             }}
@@ -1145,7 +1769,15 @@ export default function App() {
               autoFocus
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Say something or /weather storm..."
+              onKeyDown={(e) => {
+                if (e.key === 'Tab' && commandSuggestions.length > 0) {
+                  e.preventDefault();
+                  setChatInput(commandSuggestions[0]);
+                } else if (e.key === 'Escape') {
+                  setActivePanel(null);
+                }
+              }}
+              placeholder="Say something or type /command (Tab completes)..."
               className="flex-1 bg-transparent px-3 py-2 text-xs text-white focus:outline-none"
             />
             <button type="submit" className="px-4 py-2 bg-emerald-600 text-xs font-medium text-white cursor-pointer">
@@ -1219,11 +1851,15 @@ export default function App() {
           armor={armor}
           offhand={offhand}
           chestSlots={chests[activeChestKey] || new Array(27).fill(null)}
-          chestTitle={`Chest (${activeChestKey})`}
+          chestTitle={`${stationType === 'shulker' ? 'Shulker Box' : stationType === 'barrel' ? 'Barrel' : 'Chest'} (${activeChestKey})`}
           onClose={() => setActivePanel(null)}
           onCraft={handleCraft}
           onEquipArmor={handleEquipArmor}
-          onSwapToHotbar={handleSwapToHotbar}
+          onSwapSlots={handleSwapSlots}
+          onSplitStack={handleSplitStack}
+          onMergeStack={handleMergeStack}
+          onSortBackpack={handleSortBackpack}
+          onSwapOffhand={handleSwapOffhand}
           onMoveChest={handleMoveChest}
           onSetActiveSlot={setActiveSlot}
           activeSlot={activeSlot}
@@ -1234,7 +1870,9 @@ export default function App() {
         <ImportModal
           activeWorldId={activeWorld.id}
           packs={packs}
+          scriptLogCount={scriptLogCount}
           onClose={() => setActivePanel(null)}
+          onOpenLibrary={() => setActivePanel('library')}
           onPacksChanged={refreshStorage}
           onWorldImported={async (w) => {
             await refreshStorage();
@@ -1257,6 +1895,7 @@ export default function App() {
           }}
           onDeletePack={async (id) => {
             recipeBook.clearPack(id);
+            registry.clearPackBlocks(id);
             await deletePack(id);
             await refreshStorage();
           }}
@@ -1286,6 +1925,42 @@ export default function App() {
           }}
           onChangeTime={(t) => engineRef.current?.setTime(t)}
           onChangeDimension={(dim: DimensionId) => engineRef.current?.setDimension(dim)}
+          onOpenControls={() => setActivePanel('controls')}
+          onClose={() => setActivePanel(null)}
+        />
+      )}
+
+      {activePanel === 'controls' && (
+        <ControlsModal
+          settings={settings}
+          onChange={handleSettingsChange}
+          onClose={() => setActivePanel(null)}
+        />
+      )}
+
+      {activePanel === 'achievements' && (
+        <AchievementsModal
+          unlocked={unlockedAchievements}
+          onClose={() => setActivePanel(null)}
+        />
+      )}
+
+      {activePanel === 'trading' && (
+        <TradingModal
+          profession={tradeProfession}
+          inventory={inventory}
+          onTrade={handleVillagerTrade}
+          onClose={() => setActivePanel(null)}
+        />
+      )}
+
+      {activePanel === 'storage' && (
+        <StorageModal onClose={() => setActivePanel(null)} />
+      )}
+
+      {activePanel === 'library' && (
+        <LibraryModal
+          onInstallSample={handleInstallSamplePack}
           onClose={() => setActivePanel(null)}
         />
       )}
@@ -1329,6 +2004,18 @@ export default function App() {
         />
       )}
 
+      {activePanel === 'servers' && (
+        <ServerBrowserModal
+          defaultUsername={playerName}
+          onClose={() => setActivePanel(null)}
+          onOpenPrivateRooms={() => setActivePanel('multiplayer')}
+          onInstallResourcePack={handleInstallSamplePack}
+          onLaunchSeedWorld={(name, seed, profileId) => {
+            handleCreateWorld(name, seed, mode, difficulty, profileId);
+          }}
+        />
+      )}
+
       {activePanel === 'multiplayer' && (
         <MultiplayerModal
           connected={mpConnected}
@@ -1345,7 +2032,8 @@ export default function App() {
             startGame();
           }}
           onCreateRoom={async (roomNameInput, name, color) => {
-            const room = await mpRef.current?.createRoom(roomNameInput, activeWorld.seed);
+            const addonNames = packs.filter((p) => p.enabled).map((p) => p.name);
+            const room = await mpRef.current?.createRoom(roomNameInput, activeWorld.seed, addonNames);
             if (room) {
               mpRef.current?.connect(room.id, name, color, { x: hud.vitals.x, y: hud.vitals.y, z: hud.vitals.z }, room.seed);
               setActivePanel(null);

@@ -194,18 +194,82 @@ export function createMobMesh(mob: MobInfo): MobMeshHandle {
     squid: { body: '#224a78', head: '#2b5d96', accent: '#68a4d4', rough: 0.4, metal: 0.1 },
     bird: { body: '#3c85c4', head: '#4e9be0', accent: '#f5b83d', rough: 0.72, metal: 0.0 },
     golem: { body: '#cfd4d8', head: '#dfe4e8', accent: '#548248', rough: 0.36, metal: 0.75 },
+    aether_dragon: { body: '#1f1a2b', head: '#2d2540', accent: '#c084fc', rough: 0.35, metal: 0.45 },
+    warden: { body: '#103b42', head: '#1b5a63', accent: '#5be2e8', rough: 0.52, metal: 0.35 },
+    custom: {
+      body: mob.customDef?.color ?? '#4fa3a5',
+      head: mob.customDef?.color ?? '#5cc2c4',
+      accent: mob.customDef?.accentColor ?? '#f5b84c',
+      rough: 0.65,
+      metal: 0.15,
+    },
   };
-  const p = palette[mob.kind];
+  const p = palette[mob.kind] ?? palette.custom;
   const bodyMat = new THREE.MeshStandardMaterial({ color: p.body, roughness: p.rough, metalness: p.metal });
   const headMat = new THREE.MeshStandardMaterial({ color: p.head, roughness: p.rough, metalness: p.metal });
-  const accentMat = new THREE.MeshStandardMaterial({ color: p.accent, roughness: 0.5, metalness: p.metal });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: p.accent,
+    roughness: 0.4,
+    metalness: p.metal,
+    emissive: mob.kind === 'aether_dragon' || mob.kind === 'warden' ? p.accent : '#000000',
+    emissiveIntensity: mob.kind === 'aether_dragon' || mob.kind === 'warden' ? 0.55 : 0,
+  });
 
   const isQuad = ['pig', 'cow', 'sheep', 'spider'].includes(mob.kind);
   const legs: THREE.Mesh[] = [];
   let body: THREE.Mesh;
   let head: THREE.Mesh;
 
-  if (mob.kind === 'golem') {
+  if (mob.kind === 'aether_dragon') {
+    body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 3.4), bodyMat);
+    body.position.set(0, 1.2, 0);
+    head = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.85, 1.4), headMat);
+    head.position.set(0, 1.55, 2.2);
+    const hornL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.25), accentMat);
+    hornL.position.set(-0.35, 0.55, -0.35);
+    const hornR = hornL.clone();
+    hornR.position.x = 0.35;
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.08), accentMat);
+    eyeL.position.set(-0.32, 0.1, 0.72);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.32;
+    head.add(hornL, hornR, eyeL, eyeR);
+    for (const sx of [-2.4, 2.4]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 1.9), bodyMat);
+      wing.position.set(sx, 1.65, 0.1);
+      wing.castShadow = true;
+      legs.push(wing);
+      group.add(wing);
+    }
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 2.6), accentMat);
+    tail.position.set(0, 1.1, -2.9);
+    group.add(tail);
+  } else if (mob.kind === 'warden') {
+    body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 0.85), bodyMat);
+    body.position.set(0, 1.85, 0);
+    head = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.75, 0.7), headMat);
+    head.position.set(0, 2.95, 0.05);
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.1), accentMat);
+    core.position.set(0, 0.1, 0.45);
+    body.add(core);
+    for (const sx of [-0.55, 0.55]) {
+      const antler = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.18), accentMat);
+      antler.position.set(sx, 0.4, 0);
+      head.add(antler);
+    }
+    for (const sx of [-0.9, 0.9]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.75, 0.42), bodyMat);
+      arm.position.set(sx, 1.65, 0);
+      legs.push(arm);
+      group.add(arm);
+    }
+    for (const sx of [-0.35, 0.35]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.1, 0.42), bodyMat);
+      leg.position.set(sx, 0.55, 0);
+      legs.push(leg);
+      group.add(leg);
+    }
+  } else if (mob.kind === 'golem') {
     body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.55), bodyMat);
     body.position.set(0, 1.5, 0);
     head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.58, 0.46), headMat);
@@ -266,7 +330,6 @@ export function createMobMesh(mob: MobInfo): MobMeshHandle {
       group.add(w);
     }
   } else {
-    // Biped (villager, zombie, skeleton, creeper, squid)
     const hBody = mob.kind === 'creeper' ? 0.96 : 0.72;
     body = new THREE.Mesh(new THREE.BoxGeometry(0.46, hBody, 0.28), bodyMat);
     body.position.set(0, 0.7 + hBody * 0.5, 0);
@@ -302,6 +365,7 @@ export function createMobMesh(mob: MobInfo): MobMeshHandle {
   body.castShadow = true;
   head.castShadow = true;
   group.add(body, head);
+  const baseScale = mob.customDef?.scale ?? 1.0;
 
   return {
     group,
@@ -317,12 +381,13 @@ export function createMobMesh(mob: MobInfo): MobMeshHandle {
       legs.forEach((leg, i) => {
         if (m.kind === 'bird') {
           leg.rotation.z = Math.sin(time * 12) * 0.6 * (i === 0 ? 1 : -1);
+        } else if (m.kind === 'aether_dragon') {
+          leg.rotation.z = Math.sin(time * 4.2) * 0.45 * (i === 0 ? 1 : -1);
         } else {
           leg.rotation.x = Math.sin(time * 7 + i * Math.PI) * amp;
         }
       });
 
-      // Creeper fuse swell + flash or hurt flash
       if (m.hurtTimer > 0) {
         bodyMat.emissive.set('#ff3333');
         bodyMat.emissiveIntensity = 0.8;
@@ -333,12 +398,13 @@ export function createMobMesh(mob: MobInfo): MobMeshHandle {
         bodyMat.emissive.set('#ffffff');
         bodyMat.emissiveIntensity = pulse * 0.9;
         const s = 1 + (m.fuseTimer / 1.5) * 0.22;
-        group.scale.set(s, 1 / Math.sqrt(s), s);
+        group.scale.set(s * baseScale, (1 / Math.sqrt(s)) * baseScale, s * baseScale);
       } else {
         bodyMat.emissiveIntensity = 0;
         headMat.emissiveIntensity = 0;
-        group.scale.set(1, 1, 1);
+        group.scale.setScalar(baseScale);
       }
     },
   };
 }
+

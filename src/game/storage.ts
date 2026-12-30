@@ -4,14 +4,18 @@ import { ItemStack, PackManifest, WorldMetadata } from './types';
 export interface WorldSaveData {
   meta: WorldMetadata;
   deltas: [string, number][]; // [ "x,y,z", blockId ]
+  deltasByDim?: Partial<Record<'overworld' | 'nether' | 'end', [string, number][]>>;
   inventory: (ItemStack | null)[];
   armor: (ItemStack | null)[];
   offhand: ItemStack | null;
   chests: Record<string, (ItemStack | null)[]>;
   playerPos: { x: number; y: number; z: number; yaw: number; pitch: number };
+  spawnPoint?: { x: number; y: number; z: number };
   health: number;
   hunger: number;
   saturation: number;
+  xp?: number;
+  level?: number;
 }
 
 const DB_NAME = 'aethercraft_db_v1';
@@ -235,6 +239,71 @@ export async function exportWorldAsZip(data: WorldSaveData): Promise<Blob> {
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
+export async function deleteBackup(id: string): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('backups', 'readwrite');
+    tx.objectStore('backups').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function clearAllBackups(): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('backups', 'readwrite');
+    tx.objectStore('backups').clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getStorageStats(): Promise<{
+  worldCount: number;
+  backupCount: number;
+  packCount: number;
+  approxBytes: number;
+  quotaBytes: number;
+}> {
+  const db = await openDb();
+  const countStore = (name: string) =>
+    new Promise<unknown[]>((resolve, reject) => {
+      const tx = db.transaction(name, 'readonly');
+      const req = tx.objectStore(name).getAll();
+      req.onsuccess = () => resolve(req.result as unknown[]);
+      req.onerror = () => reject(req.error);
+    });
+  const [worlds, backups, packs] = await Promise.all([
+    countStore('worlds'),
+    countStore('backups'),
+    countStore('packs'),
+  ]);
+  let approxBytes = 0;
+  try {
+    approxBytes = JSON.stringify({ worlds, backups, packs }).length;
+  } catch {
+    approxBytes = 0;
+  }
+  let quotaBytes = 0;
+  if (navigator.storage?.estimate) {
+    try {
+      const est = await navigator.storage.estimate();
+      quotaBytes = est.quota ?? 0;
+      if (est.usage && est.usage > approxBytes) approxBytes = est.usage;
+    } catch {
+      // ignore estimate failure
+    }
+  }
+  return {
+    worldCount: worlds.length,
+    backupCount: backups.length,
+    packCount: packs.length,
+    approxBytes,
+    quotaBytes,
+  };
+}
+
 export function triggerDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -245,3 +314,4 @@ export function triggerDownload(blob: Blob, fileName: string) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+

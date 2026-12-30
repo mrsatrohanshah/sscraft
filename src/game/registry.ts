@@ -162,6 +162,31 @@ export const BLOCK_ID = {
   OAK_SLAB: 73,
   OAK_STAIRS: 74,
   OAK_FENCE: 75,
+  BED: 76,
+  OAK_TRAPDOOR: 77,
+  STONE_WALL: 78,
+  OAK_SIGN: 79,
+  BANNER_RED: 80,
+  BARREL: 81,
+  SHULKER_BOX: 82,
+  COMPARATOR: 83,
+  DROPPER: 84,
+  DISPENSER: 85,
+  NOTE_BLOCK: 86,
+  TARGET_BLOCK: 87,
+  RAIL: 88,
+  POWERED_RAIL: 89,
+  DETECTOR_RAIL: 90,
+  FARMLAND: 91,
+  WHEAT_CROP: 92,
+  END_STONE: 93,
+  PURPUR_BLOCK: 94,
+  END_PORTAL_FRAME: 95,
+  SOUL_SAND: 96,
+  BASALT: 97,
+  NETHER_QUARTZ_ORE: 98,
+  NETHER_PORTAL: 99,
+  END_PORTAL: 100,
 } as const;
 
 const BASE_BLOCKS: BlockDef[] = [
@@ -231,7 +256,7 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 63, key: 'torch', name: 'Torch', solid: false, transparent: true, hardness: 0.1, drops: 'torch', shape: 'torch', emissive: 1.0, color: '#f7b955', roughness: 0.6, metalness: 0.0, tileTop: TILE_INDEX.TORCH, tileSide: TILE_INDEX.TORCH, tileBottom: TILE_INDEX.TORCH, sound: 'wood' },
   { id: 64, key: 'flower_red', name: 'Poppy', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'flower_red', shape: 'cross', color: '#d63939', roughness: 0.8, metalness: 0.0, tileTop: TILE_INDEX.FLOWER_RED, tileSide: TILE_INDEX.FLOWER_RED, tileBottom: TILE_INDEX.FLOWER_RED, sound: 'leaves' },
   { id: 65, key: 'flower_yellow', name: 'Dandelion', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'flower_yellow', shape: 'cross', color: '#ecc94b', roughness: 0.8, metalness: 0.0, tileTop: TILE_INDEX.FLOWER_YELLOW, tileSide: TILE_INDEX.FLOWER_YELLOW, tileBottom: TILE_INDEX.FLOWER_YELLOW, sound: 'leaves' },
-  { id: 66, key: 'tall_grass', name: 'Tall Grass', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'tall_grass', shape: 'cross', color: '#5b9944', roughness: 0.9, metalness: 0.0, tileTop: TILE_INDEX.TALL_GRASS, tileSide: TILE_INDEX.TALL_GRASS, tileBottom: TILE_INDEX.TALL_GRASS, sound: 'leaves' },
+  { id: 66, key: 'tall_grass', name: 'Tall Grass', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'wheat_seeds', shape: 'cross', color: '#5b9944', roughness: 0.9, metalness: 0.0, tileTop: TILE_INDEX.TALL_GRASS, tileSide: TILE_INDEX.TALL_GRASS, tileBottom: TILE_INDEX.TALL_GRASS, sound: 'leaves' },
   { id: 67, key: 'granite', name: 'Granite', solid: true, transparent: false, hardness: 1.8, toolType: 'pickaxe', minTier: 1, drops: 'granite', color: '#9a6e5b', roughness: 0.85, metalness: 0.04, tileTop: TILE_INDEX.GRANITE, tileSide: TILE_INDEX.GRANITE, tileBottom: TILE_INDEX.GRANITE, sound: 'stone' },
   { id: 68, key: 'mossy_cobble', name: 'Mossy Cobblestone', solid: true, transparent: false, hardness: 2.0, toolType: 'pickaxe', minTier: 1, drops: 'mossy_cobble', color: '#5f7356', roughness: 0.92, metalness: 0.02, tileTop: TILE_INDEX.MOSSY_COBBLE, tileSide: TILE_INDEX.MOSSY_COBBLE, tileBottom: TILE_INDEX.MOSSY_COBBLE, sound: 'stone' },
   { id: 69, key: 'stone_bricks', name: 'Stone Bricks', solid: true, transparent: false, hardness: 2.1, toolType: 'pickaxe', minTier: 1, drops: 'stone_bricks', color: '#7d8082', roughness: 0.82, metalness: 0.04, tileTop: TILE_INDEX.STONE_BRICKS, tileSide: TILE_INDEX.STONE_BRICKS, tileBottom: TILE_INDEX.STONE_BRICKS, sound: 'stone' },
@@ -241,6 +266,32 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 73, key: 'oak_slab', name: 'Oak Slab', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_slab', shape: 'slab', color: '#a8814d', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 74, key: 'oak_stairs', name: 'Oak Stairs', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_stairs', shape: 'stairs', color: '#a8814d', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 75, key: 'oak_fence', name: 'Oak Fence', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_fence', shape: 'fence', color: '#9c7544', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  // Upgrade: Complete Bedrock-compatible block registry
+  { id: 76, key: 'bed', name: 'Red Bed', solid: true, transparent: true, hardness: 0.4, drops: 'bed', shape: 'slab', interactive: 'bed', color: '#b83232', topColor: '#c93838', sideColor: '#9c7246', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TERRACOTTA, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 77, key: 'oak_trapdoor', name: 'Oak Trapdoor', solid: true, transparent: true, hardness: 1.6, toolType: 'axe', drops: 'oak_trapdoor', shape: 'slab', interactive: 'trapdoor', color: '#9a7140', roughness: 0.8, metalness: 0.05, tileTop: TILE_INDEX.DOOR_WOOD, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 78, key: 'stone_wall', name: 'Cobblestone Wall', solid: true, transparent: true, hardness: 2.0, toolType: 'pickaxe', minTier: 1, drops: 'stone_wall', shape: 'fence', color: '#70757a', roughness: 0.9, metalness: 0.04, tileTop: TILE_INDEX.COBBLESTONE, tileSide: TILE_INDEX.COBBLESTONE, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
+  { id: 79, key: 'oak_sign', name: 'Oak Sign', solid: false, transparent: true, hardness: 0.6, toolType: 'axe', drops: 'oak_sign', shape: 'torch', interactive: 'sign', color: '#b08954', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 80, key: 'banner_red', name: 'Crimson Banner', solid: false, transparent: true, hardness: 0.6, drops: 'banner_red', shape: 'torch', color: '#a82c2c', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TNT_SIDE, tileSide: TILE_INDEX.TNT_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 81, key: 'barrel', name: 'Barrel', solid: true, transparent: false, hardness: 2.0, toolType: 'axe', drops: 'barrel', interactive: 'barrel', color: '#8f6336', roughness: 0.78, metalness: 0.14, tileTop: TILE_INDEX.CHEST_SIDE, tileSide: TILE_INDEX.OAK_LOG_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 82, key: 'shulker_box', name: 'Shulker Box', solid: true, transparent: false, hardness: 2.4, toolType: 'pickaxe', drops: 'shulker_box', interactive: 'shulker', color: '#9c6bb0', roughness: 0.62, metalness: 0.15, tileTop: TILE_INDEX.ENCHANTING_SIDE, tileSide: TILE_INDEX.ENCHANTING_SIDE, tileBottom: TILE_INDEX.OBSIDIAN, sound: 'stone' },
+  { id: 83, key: 'comparator', name: 'Comparator', solid: true, transparent: false, hardness: 0.2, drops: 'comparator', shape: 'slab', redstone: 'comparator', color: '#b0a6a2', roughness: 0.72, metalness: 0.18, tileTop: TILE_INDEX.REPEATER_TOP, tileSide: TILE_INDEX.STONE, tileBottom: TILE_INDEX.STONE, sound: 'stone' },
+  { id: 84, key: 'dropper', name: 'Dropper', solid: true, transparent: false, hardness: 2.6, toolType: 'pickaxe', minTier: 1, drops: 'dropper', redstone: 'dropper', interactive: 'dropper', color: '#696e73', roughness: 0.84, metalness: 0.14, tileTop: TILE_INDEX.STONE, tileSide: TILE_INDEX.OBSERVER_FRONT, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
+  { id: 85, key: 'dispenser', name: 'Dispenser', solid: true, transparent: false, hardness: 2.6, toolType: 'pickaxe', minTier: 1, drops: 'dispenser', redstone: 'dispenser', interactive: 'dispenser', color: '#5c6064', roughness: 0.84, metalness: 0.18, tileTop: TILE_INDEX.STONE, tileSide: TILE_INDEX.FURNACE_FRONT, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
+  { id: 86, key: 'note_block', name: 'Note Block', solid: true, transparent: false, hardness: 1.0, toolType: 'axe', drops: 'note_block', redstone: 'note_block', interactive: 'note_block', color: '#784c35', roughness: 0.8, metalness: 0.08, tileTop: TILE_INDEX.BOOKSHELF, tileSide: TILE_INDEX.CRAFTING_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 87, key: 'target_block', name: 'Target Block', solid: true, transparent: false, hardness: 0.7, drops: 'target_block', redstone: 'target', color: '#d44848', roughness: 0.78, metalness: 0.04, tileTop: TILE_INDEX.TNT_TOP, tileSide: TILE_INDEX.TNT_SIDE, tileBottom: TILE_INDEX.CONCRETE_WHITE, sound: 'grass' },
+  { id: 88, key: 'rail', name: 'Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'rail', shape: 'flat', redstone: 'rail', color: '#9ca3a8', roughness: 0.45, metalness: 0.72, tileTop: TILE_INDEX.IRON_BLOCK, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.IRON_BLOCK, sound: 'metal' },
+  { id: 89, key: 'powered_rail', name: 'Powered Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'powered_rail', shape: 'flat', redstone: 'powered_rail', emissive: 0.25, color: '#e6b843', roughness: 0.35, metalness: 0.82, tileTop: TILE_INDEX.GOLD_BLOCK, tileSide: TILE_INDEX.GOLD_BLOCK, tileBottom: TILE_INDEX.GOLD_BLOCK, sound: 'metal' },
+  { id: 90, key: 'detector_rail', name: 'Detector Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'detector_rail', shape: 'flat', redstone: 'detector_rail', color: '#c44b4b', roughness: 0.45, metalness: 0.68, tileTop: TILE_INDEX.REDSTONE_ORE, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.IRON_BLOCK, sound: 'metal' },
+  { id: 91, key: 'farmland', name: 'Farmland', solid: true, transparent: false, hardness: 0.6, toolType: 'shovel', drops: 'dirt', color: '#593b21', roughness: 0.96, metalness: 0.0, tileTop: TILE_INDEX.DIRT, tileSide: TILE_INDEX.DIRT, tileBottom: TILE_INDEX.DIRT, sound: 'grass' },
+  { id: 92, key: 'wheat_crop', name: 'Wheat Crop', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'wheat', dropCount: 2, shape: 'cross', color: '#d4b24e', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TALL_GRASS, tileSide: TILE_INDEX.FLOWER_YELLOW, tileBottom: TILE_INDEX.TALL_GRASS, sound: 'leaves' },
+  { id: 93, key: 'end_stone', name: 'End Stone', solid: true, transparent: false, hardness: 2.8, toolType: 'pickaxe', minTier: 1, drops: 'end_stone', color: '#dddba0', roughness: 0.88, metalness: 0.02, tileTop: TILE_INDEX.SANDSTONE_TOP, tileSide: TILE_INDEX.SANDSTONE_SIDE, tileBottom: TILE_INDEX.SANDSTONE_TOP, sound: 'stone' },
+  { id: 94, key: 'purpur_block', name: 'Purpur Block', solid: true, transparent: false, hardness: 1.8, toolType: 'pickaxe', minTier: 1, drops: 'purpur_block', color: '#ab7eb0', roughness: 0.72, metalness: 0.05, tileTop: TILE_INDEX.CONCRETE_WHITE, tileSide: TILE_INDEX.ENCHANTING_SIDE, tileBottom: TILE_INDEX.CONCRETE_WHITE, sound: 'stone' },
+  { id: 95, key: 'end_portal_frame', name: 'End Portal Frame', solid: true, transparent: false, hardness: 999, drops: 'end_portal_frame', emissive: 0.35, color: '#3b6e68', roughness: 0.42, metalness: 0.3, tileTop: TILE_INDEX.EMERALD_ORE, tileSide: TILE_INDEX.SANDSTONE_TOP, tileBottom: TILE_INDEX.SANDSTONE_TOP, sound: 'stone' },
+  { id: 96, key: 'soul_sand', name: 'Soul Sand', solid: true, transparent: false, hardness: 0.5, toolType: 'shovel', drops: 'soul_sand', color: '#4d3a2f', roughness: 0.96, metalness: 0.0, tileTop: TILE_INDEX.GRAVEL, tileSide: TILE_INDEX.GRAVEL, tileBottom: TILE_INDEX.GRAVEL, sound: 'sand' },
+  { id: 97, key: 'basalt', name: 'Basalt', solid: true, transparent: false, hardness: 2.0, toolType: 'pickaxe', minTier: 1, drops: 'basalt', color: '#3f4247', roughness: 0.88, metalness: 0.08, tileTop: TILE_INDEX.CONCRETE_DARK, tileSide: TILE_INDEX.BEDROCK, tileBottom: TILE_INDEX.CONCRETE_DARK, sound: 'stone' },
+  { id: 98, key: 'nether_quartz_ore', name: 'Nether Quartz Ore', solid: true, transparent: false, hardness: 2.4, toolType: 'pickaxe', minTier: 1, drops: 'quartz', dropCount: 2, color: '#b8766a', roughness: 0.72, metalness: 0.14, tileTop: TILE_INDEX.NETHERRACK, tileSide: TILE_INDEX.NETHERRACK, tileBottom: TILE_INDEX.NETHERRACK, sound: 'stone' },
+  { id: 99, key: 'nether_portal', name: 'Nether Portal', solid: false, transparent: true, hardness: 999, emissive: 0.95, interactive: 'portal_nether', color: '#7d34d1', roughness: 0.2, metalness: 0.2, tileTop: TILE_INDEX.GLASS, tileSide: TILE_INDEX.OBSIDIAN, tileBottom: TILE_INDEX.GLASS, sound: 'glass' },
+  { id: 100, key: 'end_portal', name: 'End Portal', solid: false, transparent: true, hardness: 999, emissive: 0.95, interactive: 'portal_end', color: '#1b2838', roughness: 0.1, metalness: 0.4, tileTop: TILE_INDEX.BEDROCK, tileSide: TILE_INDEX.BEDROCK, tileBottom: TILE_INDEX.BEDROCK, sound: 'glass' },
 ];
 
 const EXTRA_ITEMS: ItemDef[] = [
@@ -256,45 +307,72 @@ const EXTRA_ITEMS: ItemDef[] = [
   { key: 'quartz', name: 'Quartz Crystal', category: 'material', stackSize: 64, color: '#ebe6e0', description: 'Used in precision redstone comparators and observers.' },
   { key: 'slimeball', name: 'Slimeball', category: 'material', stackSize: 64, color: '#74c65c', description: 'Binds surfaces for sticky pistons.' },
   { key: 'gunpowder', name: 'Gunpowder', category: 'material', stackSize: 64, color: '#595d62', description: 'Combustible powder used to craft TNT.' },
-  { key: 'string', name: 'String', category: 'material', stackSize: 64, color: '#e4e8eb', description: 'Dropped by spiders.' },
-  { key: 'bone', name: 'Bone', category: 'material', stackSize: 64, color: '#e8e4d8', description: 'Dropped by skeletons.' },
+  { key: 'string', name: 'String', category: 'material', stackSize: 64, color: '#e4e8eb', description: 'Dropped by spiders. Used for fishing rods and bows.' },
+  { key: 'bone', name: 'Bone', category: 'material', stackSize: 64, color: '#e8e4d8', description: 'Dropped by skeletons. Bone meal accelerates crops.' },
+  { key: 'wheat_seeds', name: 'Wheat Seeds', category: 'material', stackSize: 64, color: '#6ba346', description: 'Plant on farmland to grow wheat.' },
+  { key: 'wheat', name: 'Wheat', category: 'material', stackSize: 64, color: '#e0bc55', description: 'Bake into bread or breed farm animals.' },
+  { key: 'ender_pearl', name: 'Ender Pearl', category: 'misc', stackSize: 16, color: '#1b8a7a', accent: '#75ffd9', description: 'Throw or use for quick teleportation.' },
+  { key: 'blaze_powder', name: 'Blaze Powder', category: 'material', stackSize: 64, color: '#f5a623', description: 'Catalyst for brewing potions and End portals.' },
+  { key: 'nether_star', name: 'Aether Star', category: 'material', stackSize: 16, color: '#f5f0c6', accent: '#5be2e8', description: 'Rare trophy dropped by boss creatures.' },
+  { key: 'enchanted_book', name: 'Enchanted Book', category: 'misc', stackSize: 1, color: '#9c6bb0', accent: '#f5d27a', description: 'Combine at an anvil or enchanting table.' },
+  { key: 'compass', name: 'Compass', category: 'misc', stackSize: 1, color: '#c44545', accent: '#cfd4d8', description: 'Always points toward the world spawn point.' },
   { key: 'rotten_flesh', name: 'Rotten Flesh', category: 'food', stackSize: 64, color: '#8f4736', hungerRestore: 2, saturationRestore: 0.5, description: 'Emergency rations dropped by zombies.' },
   { key: 'raw_porkchop', name: 'Raw Porkchop', category: 'food', stackSize: 64, color: '#e08b84', hungerRestore: 3, saturationRestore: 1.5, smeltOutput: 'cooked_porkchop', description: 'Cook in a smoker or furnace.' },
   { key: 'cooked_porkchop', name: 'Cooked Porkchop', category: 'food', stackSize: 64, color: '#c48358', hungerRestore: 8, saturationRestore: 6.0, description: 'Hearty meal restoring health quickly.' },
+  { key: 'raw_fish', name: 'Raw Cod', category: 'food', stackSize: 64, color: '#9bb5c7', hungerRestore: 2, saturationRestore: 1.0, description: 'Fresh catch from fishing near water.' },
   { key: 'bread', name: 'Bread', category: 'food', stackSize: 64, color: '#c99347', hungerRestore: 5, saturationRestore: 3.0, description: 'Baked staple restoring hunger.' },
   { key: 'apple', name: 'Apple', category: 'food', stackSize: 64, color: '#d43b3b', hungerRestore: 4, saturationRestore: 2.0, description: 'Crisp orchard fruit.' },
-  { key: 'golden_apple', name: 'Golden Apple', category: 'food', stackSize: 64, color: '#f5cb42', accent: '#fff6b8', hungerRestore: 6, saturationRestore: 9.0, description: 'Restores health and vitality rapidly.' },
+  { key: 'golden_apple', name: 'Golden Apple', category: 'food', stackSize: 64, color: '#f5cb42', accent: '#fff6b8', hungerRestore: 6, saturationRestore: 9.0, effectType: 'regeneration', effectDuration: 15, effectAmplifier: 1, description: 'Restores health and grants Regeneration.' },
+  // Potions
+  { key: 'potion_healing', name: 'Potion of Healing', category: 'potion', stackSize: 1, color: '#e04f6b', accent: '#ffc2d1', effectType: 'healing', effectDuration: 1, effectAmplifier: 1, description: 'Instantly restores 8 health points.' },
+  { key: 'potion_speed', name: 'Potion of Swiftness', category: 'potion', stackSize: 1, color: '#58b4e3', accent: '#d6f2ff', effectType: 'speed', effectDuration: 90, effectAmplifier: 0, description: 'Increases movement speed for 90s.' },
+  { key: 'potion_strength', name: 'Potion of Strength', category: 'potion', stackSize: 1, color: '#c43e3e', accent: '#ffb8b8', effectType: 'strength', effectDuration: 90, effectAmplifier: 0, description: 'Boosts melee attack damage for 90s.' },
+  { key: 'potion_night_vision', name: 'Potion of Night Vision', category: 'potion', stackSize: 1, color: '#3b4cc4', accent: '#b8c4ff', effectType: 'night_vision', effectDuration: 120, effectAmplifier: 0, description: 'Brightens dark caves and night skies.' },
+  { key: 'potion_fire_res', name: 'Potion of Fire Resistance', category: 'potion', stackSize: 1, color: '#eb8c34', accent: '#ffe1b8', effectType: 'fire_resistance', effectDuration: 120, effectAmplifier: 0, description: 'Protects from lava and fire damage.' },
   // Tools
   { key: 'wooden_pickaxe', name: 'Wooden Pickaxe', category: 'tool', stackSize: 1, color: '#a8814d', toolType: 'pickaxe', tier: 1, miningSpeed: 2.0, damage: 2, durability: 60, description: 'Mines stone and coal ore.' },
   { key: 'stone_pickaxe', name: 'Stone Pickaxe', category: 'tool', stackSize: 1, color: '#7e848a', toolType: 'pickaxe', tier: 2, miningSpeed: 3.8, damage: 3, durability: 132, description: 'Mines iron ore reliably.' },
   { key: 'iron_pickaxe', name: 'Iron Pickaxe', category: 'tool', stackSize: 1, color: '#d7dce0', toolType: 'pickaxe', tier: 3, miningSpeed: 6.0, damage: 4, durability: 251, description: 'Mines gold, redstone, emerald, and diamond.' },
   { key: 'diamond_pickaxe', name: 'Diamond Pickaxe', category: 'tool', stackSize: 1, color: '#5be2e8', toolType: 'pickaxe', tier: 4, miningSpeed: 9.0, damage: 5, durability: 1561, description: 'Top-tier mining pick capable of breaking obsidian.' },
   { key: 'iron_axe', name: 'Iron Axe', category: 'tool', stackSize: 1, color: '#cfd4d8', toolType: 'axe', tier: 3, miningSpeed: 6.5, damage: 6, durability: 251, description: 'Chops timber rapidly.' },
+  { key: 'diamond_axe', name: 'Diamond Axe', category: 'tool', stackSize: 1, color: '#5be2e8', toolType: 'axe', tier: 4, miningSpeed: 9.5, damage: 8, durability: 1561, description: 'Master timber axe with heavy strike.' },
   { key: 'iron_shovel', name: 'Iron Shovel', category: 'tool', stackSize: 1, color: '#cfd4d8', toolType: 'shovel', tier: 3, miningSpeed: 6.5, damage: 3, durability: 251, description: 'Excavates dirt, sand, gravel, and snow.' },
-  // Weapons
+  { key: 'iron_hoe', name: 'Iron Hoe', category: 'tool', stackSize: 1, color: '#cfd4d8', toolType: 'hoe', tier: 3, miningSpeed: 4.5, damage: 2, durability: 251, description: 'Tills dirt and grass into farmland.' },
+  { key: 'fishing_rod', name: 'Fishing Rod', category: 'tool', stackSize: 1, color: '#8f6940', accent: '#dfe6eb', toolType: 'fishing_rod', durability: 64, description: 'Cast near water to catch fish and treasures.' },
+  // Weapons & Defense
   { key: 'wooden_sword', name: 'Wooden Sword', category: 'weapon', stackSize: 1, color: '#a8814d', toolType: 'sword', tier: 1, damage: 4, durability: 60, description: 'Light training blade.' },
   { key: 'stone_sword', name: 'Stone Sword', category: 'weapon', stackSize: 1, color: '#7e848a', toolType: 'sword', tier: 2, damage: 5, durability: 132, description: 'Reliable forged stone blade.' },
   { key: 'iron_sword', name: 'Iron Sword', category: 'weapon', stackSize: 1, color: '#d7dce0', toolType: 'sword', tier: 3, damage: 7, durability: 251, description: 'Sharp steel-like blade for survival.' },
   { key: 'diamond_sword', name: 'Diamond Sword', category: 'weapon', stackSize: 1, color: '#5be2e8', toolType: 'sword', tier: 4, damage: 9, durability: 1561, description: 'Masterwork crystalline sword.' },
+  { key: 'shield', name: 'Shield', category: 'armor', stackSize: 1, color: '#9c7246', accent: '#cfd4d8', toolType: 'shield', armorPoints: 2, durability: 336, description: 'Hold in offhand or sneak to block incoming attacks.' },
   // Armor
   { key: 'iron_helmet', name: 'Iron Helmet', category: 'armor', stackSize: 1, color: '#d2d7dc', armorSlot: 'helmet', armorPoints: 2, durability: 165, description: 'Protects head from incoming hits.' },
   { key: 'iron_chestplate', name: 'Iron Chestplate', category: 'armor', stackSize: 1, color: '#cfd4d8', armorSlot: 'chestplate', armorPoints: 6, durability: 240, description: 'Reinforced torso plating.' },
   { key: 'iron_leggings', name: 'Iron Leggings', category: 'armor', stackSize: 1, color: '#c4cad0', armorSlot: 'leggings', armorPoints: 5, durability: 225, description: 'Durable leg armor.' },
   { key: 'iron_boots', name: 'Iron Boots', category: 'armor', stackSize: 1, color: '#bcc2c9', armorSlot: 'boots', armorPoints: 2, durability: 195, description: 'Sturdy iron boots.' },
+  { key: 'diamond_helmet', name: 'Diamond Helmet', category: 'armor', stackSize: 1, color: '#5be2e8', armorSlot: 'helmet', armorPoints: 3, durability: 363, description: 'Superior crystalline helm.' },
   { key: 'diamond_chestplate', name: 'Diamond Chestplate', category: 'armor', stackSize: 1, color: '#5be2e8', armorSlot: 'chestplate', armorPoints: 8, durability: 528, description: 'Exceptional crystalline defense.' },
+  { key: 'diamond_leggings', name: 'Diamond Leggings', category: 'armor', stackSize: 1, color: '#5be2e8', armorSlot: 'leggings', armorPoints: 6, durability: 495, description: 'Reinforced diamond leg guards.' },
+  { key: 'diamond_boots', name: 'Diamond Boots', category: 'armor', stackSize: 1, color: '#5be2e8', armorSlot: 'boots', armorPoints: 3, durability: 429, description: 'Diamond boots with firm grip.' },
+  // Spawn Eggs
+  { key: 'spawn_villager', name: 'Villager Spawn Egg', category: 'spawn_egg', stackSize: 64, color: '#8f6538', accent: '#33c778', spawnMobKind: 'villager', description: 'Spawns a trading villager.' },
+  { key: 'spawn_pig', name: 'Pig Spawn Egg', category: 'spawn_egg', stackSize: 64, color: '#e8a2a8', accent: '#c96f77', spawnMobKind: 'pig', description: 'Spawns a pig.' },
+  { key: 'spawn_cow', name: 'Cow Spawn Egg', category: 'spawn_egg', stackSize: 64, color: '#5c4636', accent: '#cfd4d8', spawnMobKind: 'cow', description: 'Spawns a cow.' },
+  { key: 'spawn_golem', name: 'Iron Golem Egg', category: 'spawn_egg', stackSize: 64, color: '#d7dce0', accent: '#4d8b3f', spawnMobKind: 'golem', description: 'Spawns a protective Iron Golem.' },
+  { key: 'spawn_dragon', name: 'Aether Dragon Egg', category: 'spawn_egg', stackSize: 16, color: '#2b1e3b', accent: '#9c6bb0', spawnMobKind: 'aether_dragon', description: 'Summons the Aether Dragon boss.' },
 ];
 
 class DataRegistry {
   private blocksById = new Map<number, BlockDef>();
   private blocksByKey = new Map<string, BlockDef>();
   private itemsByKey = new Map<string, ItemDef>();
-  private nextCustomId = 80;
+  private nextCustomId = 110;
   private listeners = new Set<() => void>();
 
   constructor() {
     for (const b of BASE_BLOCKS) {
       this.registerBlock(b);
-      if (b.id > 0 && b.key !== 'redstone_lamp_on' && b.key !== 'redstone_dust') {
+      if (b.id > 0 && b.key !== 'redstone_lamp_on' && b.key !== 'redstone_dust' && b.key !== 'nether_portal' && b.key !== 'end_portal') {
         this.registerItem({
           key: b.key,
           name: b.name,
@@ -304,7 +382,7 @@ class DataRegistry {
           accent: b.topColor,
           blockId: b.id,
           description: b.interactive
-            ? `Interactive ${b.name.toLowerCase()}. Press right-click / E to use.`
+            ? `Interactive ${b.name.toLowerCase()}. Press right-click to use.`
             : b.redstone
               ? `Redstone component for automation circuits.`
               : `Placeable ${b.name.toLowerCase()} block.`,
@@ -339,7 +417,7 @@ class DataRegistry {
     const existing = this.blocksByKey.get(cleanKey);
     if (existing) return existing;
     const id = Math.min(250, this.nextCustomId++);
-    const tile = Math.min(255, TILE_INDEX.CUSTOM_BASE + (id - 80));
+    const tile = Math.min(255, TILE_INDEX.CUSTOM_BASE + (id - 110));
     const def: BlockDef = {
       id,
       key: cleanKey,
@@ -371,6 +449,19 @@ class DataRegistry {
     });
     this.emit();
     return def;
+  }
+
+  clearPackBlocks(packId: string) {
+    for (const [id, b] of Array.from(this.blocksById.entries())) {
+      if (b.customPackId === packId) {
+        this.blocksById.delete(id);
+        this.blocksByKey.delete(b.key);
+      }
+    }
+    for (const [k, it] of Array.from(this.itemsByKey.entries())) {
+      if (it.customPackId === packId) this.itemsByKey.delete(k);
+    }
+    this.emit();
   }
 
   getBlock(id: number): BlockDef {
@@ -414,6 +505,9 @@ class DataRegistry {
       tallgrass: BLOCK_ID.TALL_GRASS,
       wooden_door: BLOCK_ID.DOOR,
       oak_door: BLOCK_ID.DOOR,
+      trapdoor: BLOCK_ID.OAK_TRAPDOOR,
+      wooden_trapdoor: BLOCK_ID.OAK_TRAPDOOR,
+      cobblestone_wall: BLOCK_ID.STONE_WALL,
       lit_redstone_lamp: BLOCK_ID.REDSTONE_LAMP_ON,
       redstone_wire: BLOCK_ID.REDSTONE_DUST,
       glass_pane: BLOCK_ID.GLASS,
@@ -428,6 +522,18 @@ class DataRegistry {
       hardened_clay: BLOCK_ID.TERRACOTTA,
       stained_hardened_clay: BLOCK_ID.TERRACOTTA,
       red_sand: BLOCK_ID.SAND,
+      wheat: BLOCK_ID.WHEAT_CROP,
+      golden_rail: BLOCK_ID.POWERED_RAIL,
+      noteblock: BLOCK_ID.NOTE_BLOCK,
+      powered_comparator: BLOCK_ID.COMPARATOR,
+      unpowered_comparator: BLOCK_ID.COMPARATOR,
+      powered_repeater: BLOCK_ID.REPEATER,
+      unpowered_repeater: BLOCK_ID.REPEATER,
+      quartz_ore: BLOCK_ID.NETHER_QUARTZ_ORE,
+      end_bricks: BLOCK_ID.END_STONE,
+      portal: BLOCK_ID.NETHER_PORTAL,
+      white_bed: BLOCK_ID.BED,
+      red_bed: BLOCK_ID.BED,
     };
     return aliases[clean] ?? BLOCK_ID.STONE;
   }
@@ -444,7 +550,7 @@ export function createStarterInventory(mode: string): (ItemStack | null)[] {
       'oak_planks',
       'glass',
       'bricks',
-      'water',
+      'bed',
       'glowstone',
       'redstone_lamp',
       'redstone',
@@ -453,11 +559,11 @@ export function createStarterInventory(mode: string): (ItemStack | null)[] {
       slots[i] = { key: k, count: 64 };
     });
     const extras = [
-      'lever', 'piston', 'sticky_piston', 'repeater', 'redstone_torch', 'tnt',
-      'crafting_table', 'furnace', 'chest', 'lantern', 'door', 'diamond_block',
-      'gold_block', 'iron_block', 'copper_block', 'stone_bricks', 'concrete_white',
-      'concrete_dark', 'oak_slab', 'oak_stairs', 'oak_fence', 'obsidian', 'torch',
-      'diamond_pickaxe', 'diamond_sword', 'anvil', 'enchanting_table',
+      'lever', 'piston', 'sticky_piston', 'repeater', 'comparator', 'dispenser',
+      'dropper', 'note_block', 'target_block', 'rail', 'powered_rail', 'tnt',
+      'crafting_table', 'furnace', 'barrel', 'shulker_box', 'chest', 'lantern',
+      'door', 'oak_trapdoor', 'stone_wall', 'diamond_block', 'gold_block',
+      'diamond_pickaxe', 'diamond_sword', 'fishing_rod', 'spawn_villager',
     ];
     extras.forEach((k, i) => {
       if (9 + i < 36) slots[9 + i] = { key: k, count: 64 };
@@ -470,15 +576,20 @@ export function createStarterInventory(mode: string): (ItemStack | null)[] {
     slots[4] = { key: 'cobblestone', count: 32 };
     slots[5] = { key: 'torch', count: 16 };
     slots[6] = { key: 'bread', count: 8 };
-    slots[7] = { key: 'crafting_table', count: 1 };
-    slots[8] = { key: 'glass', count: 16 };
-    slots[9] = { key: 'furnace', count: 1 };
-    slots[10] = { key: 'chest', count: 1 };
-    slots[11] = { key: 'redstone', count: 16 };
-    slots[12] = { key: 'lever', count: 4 };
-    slots[13] = { key: 'redstone_lamp', count: 4 };
-    slots[14] = { key: 'piston', count: 2 };
-    slots[15] = { key: 'lantern', count: 4 };
+    slots[7] = { key: 'bed', count: 1 };
+    slots[8] = { key: 'fishing_rod', count: 1, durability: 64 };
+    slots[9] = { key: 'crafting_table', count: 1 };
+    slots[10] = { key: 'furnace', count: 1 };
+    slots[11] = { key: 'barrel', count: 1 };
+    slots[12] = { key: 'redstone', count: 16 };
+    slots[13] = { key: 'lever', count: 4 };
+    slots[14] = { key: 'redstone_lamp', count: 4 };
+    slots[15] = { key: 'piston', count: 2 };
+    slots[16] = { key: 'wheat_seeds', count: 8 };
+    slots[17] = { key: 'iron_hoe', count: 1, durability: 251 };
+    slots[18] = { key: 'emerald', count: 12 };
+    slots[19] = { key: 'shield', count: 1, durability: 336 };
   }
   return slots;
 }
+

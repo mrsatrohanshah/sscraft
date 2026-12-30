@@ -7,6 +7,109 @@ export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra' | 'cinematic';
 export type BiomeId = 'plains' | 'forest' | 'desert' | 'taiga' | 'mountains' | 'ocean' | 'mesa';
 export type DimensionId = 'overworld' | 'nether' | 'end';
 
+export type EnchantmentId = 'sharpness' | 'efficiency' | 'unbreaking' | 'protection' | 'fortune' | 'power' | 'looting' | 'feather_falling';
+
+export type EffectType = 'speed' | 'slowness' | 'strength' | 'regeneration' | 'healing' | 'night_vision' | 'fire_resistance' | 'jump_boost' | 'haste' | 'resistance' | 'poison';
+
+export interface ActiveEffect {
+  id: EffectType;
+  name: string;
+  amplifier: number; // 0 = I, 1 = II, etc.
+  remaining: number; // seconds
+  duration: number;
+  color: string;
+}
+
+export interface KeyBindings {
+  forward: string;
+  backward: string;
+  left: string;
+  right: string;
+  jump: string;
+  sneak: string;
+  sprint: string;
+  inventory: string;
+  drop: string;
+  swapOffhand: string;
+  chat: string;
+  command: string;
+  perspective: string;
+  hideHud: string;
+  screenshot: string;
+  debug: string;
+  playerList: string;
+}
+
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  sneak: 'ShiftLeft',
+  sprint: 'ControlLeft',
+  inventory: 'KeyE',
+  drop: 'KeyQ',
+  swapOffhand: 'KeyF',
+  chat: 'KeyT',
+  command: 'Slash',
+  perspective: 'F5',
+  hideHud: 'F1',
+  screenshot: 'F2',
+  debug: 'F3',
+  playerList: 'Tab',
+};
+
+export interface MobileHudConfig {
+  handedness: 'right' | 'left';
+  joystickMode: 'fixed' | 'floating';
+  joystickSize: number; // 0.7..1.4
+  buttonSize: number; // 0.7..1.4
+  opacity: number; // 0.25..1.0
+  touchCameraSensitivity: number; // 0.4..2.0
+  joystickSensitivity: number; // 0.5..1.6
+  doubleTapSprint: boolean;
+  showHotbarShortcuts: boolean;
+}
+
+export const DEFAULT_MOBILE_HUD: MobileHudConfig = {
+  handedness: 'right',
+  joystickMode: 'fixed',
+  joystickSize: 1.0,
+  buttonSize: 1.0,
+  opacity: 0.72,
+  touchCameraSensitivity: 1.0,
+  joystickSensitivity: 1.0,
+  doubleTapSprint: true,
+  showHotbarShortcuts: true,
+};
+
+export interface GameRules {
+  keepInventory: boolean;
+  doDaylightCycle: boolean;
+  doWeatherCycle: boolean;
+  doMobSpawning: boolean;
+  mobGriefing: boolean;
+  fallDamage: boolean;
+  pvp: boolean;
+  naturalRegeneration: boolean;
+  showCoordinates: boolean;
+  randomTickSpeed: number;
+}
+
+export const DEFAULT_GAME_RULES: GameRules = {
+  keepInventory: false,
+  doDaylightCycle: true,
+  doWeatherCycle: true,
+  doMobSpawning: true,
+  mobGriefing: true,
+  fallDamage: true,
+  pvp: true,
+  naturalRegeneration: true,
+  showCoordinates: true,
+  randomTickSpeed: 3,
+};
+
 export interface BlockDef {
   id: number;
   key: string;
@@ -15,21 +118,21 @@ export interface BlockDef {
   transparent: boolean;
   liquid?: boolean;
   replaceable?: boolean;
-  hardness: number; // seconds with bare hand
+  hardness: number;
   toolType?: 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears' | 'none';
-  minTier?: number; // 0=hand, 1=wood, 2=stone, 3=iron, 4=diamond
-  drops?: string; // item key
+  minTier?: number;
+  drops?: string;
   dropCount?: number;
-  emissive?: number; // 0..1
-  color: string; // base UI swatch color
+  emissive?: number;
+  color: string;
   topColor?: string;
   sideColor?: string;
   bottomColor?: string;
   roughness: number;
   metalness: number;
-  shape?: 'cube' | 'slab' | 'cross' | 'flat' | 'torch' | 'fence' | 'door' | 'stairs' | 'dust' | 'lever';
-  redstone?: 'source' | 'wire' | 'repeater' | 'lamp' | 'piston' | 'sticky_piston' | 'observer' | 'hopper' | 'door' | 'tnt' | 'plate' | 'button' | 'lever';
-  interactive?: 'crafting' | 'furnace' | 'blast_furnace' | 'smoker' | 'anvil' | 'enchanting' | 'brewing' | 'smithing' | 'stonecutter' | 'chest' | 'door' | 'lever' | 'button' | 'tnt';
+  shape?: 'cube' | 'slab' | 'cross' | 'flat' | 'torch' | 'fence' | 'door' | 'stairs' | 'dust' | 'lever' | 'wall' | 'rail' | 'bed' | 'trapdoor' | 'sign' | 'banner' | 'crop' | 'portal';
+  redstone?: 'source' | 'wire' | 'repeater' | 'comparator' | 'lamp' | 'piston' | 'sticky_piston' | 'observer' | 'hopper' | 'dispenser' | 'dropper' | 'note_block' | 'target' | 'door' | 'tnt' | 'plate' | 'button' | 'lever' | 'rail' | 'powered_rail' | 'detector_rail';
+  interactive?: 'crafting' | 'furnace' | 'blast_furnace' | 'smoker' | 'anvil' | 'enchanting' | 'brewing' | 'smithing' | 'stonecutter' | 'chest' | 'barrel' | 'shulker' | 'dispenser' | 'dropper' | 'note_block' | 'door' | 'trapdoor' | 'lever' | 'button' | 'tnt' | 'bed' | 'sign' | 'portal_nether' | 'portal_end';
   tileTop: number;
   tileSide: number;
   tileBottom: number;
@@ -41,12 +144,12 @@ export interface BlockDef {
 export interface ItemDef {
   key: string;
   name: string;
-  category: 'block' | 'tool' | 'weapon' | 'armor' | 'food' | 'material' | 'redstone';
+  category: 'block' | 'tool' | 'weapon' | 'armor' | 'food' | 'material' | 'redstone' | 'potion' | 'spawn_egg' | 'misc';
   stackSize: number;
   color: string;
   accent?: string;
   blockId?: number;
-  toolType?: 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'hoe';
+  toolType?: 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'hoe' | 'shield' | 'fishing_rod' | 'bow';
   tier?: number;
   miningSpeed?: number;
   damage?: number;
@@ -55,6 +158,10 @@ export interface ItemDef {
   armorPoints?: number;
   hungerRestore?: number;
   saturationRestore?: number;
+  effectType?: EffectType;
+  effectDuration?: number;
+  effectAmplifier?: number;
+  spawnMobKind?: MobKind;
   description: string;
   smeltOutput?: string;
   fuelValue?: number;
@@ -65,6 +172,9 @@ export interface ItemStack {
   key: string;
   count: number;
   durability?: number;
+  enchantments?: Partial<Record<EnchantmentId, number>>;
+  customName?: string;
+  lore?: string[];
 }
 
 export interface Recipe {
@@ -77,10 +187,9 @@ export interface Recipe {
 }
 
 export interface GameSettings {
-  // Graphics
   renderMode: RenderMode;
   preset: GraphicsPreset;
-  renderDistance: number; // chunk radius 3..7
+  renderDistance: number;
   shadowQuality: 'off' | 'low' | 'medium' | 'high';
   textureQuality: 16 | 32 | 64;
   antiAliasing: boolean;
@@ -93,7 +202,6 @@ export interface GameSettings {
   fogDensity: number;
   exposure: number;
   fpsLimit: number;
-  // Gameplay
   fov: number;
   mouseSensitivity: number;
   invertMouse: boolean;
@@ -102,12 +210,16 @@ export interface GameSettings {
   soundVolume: number;
   muted: boolean;
   uiScale: number;
-  // Accessibility
   reducedMotion: boolean;
   subtitles: boolean;
   highContrast: boolean;
   mobileControls: boolean;
   colorblindMode: 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
+  keyBindings: KeyBindings;
+  mobileHud: MobileHudConfig;
+  autoSaveMinutes: number;
+  hideHud: boolean;
+  showDebug: boolean;
 }
 
 export interface PlayerVitals {
@@ -150,6 +262,26 @@ export interface WorldMetadata {
   importedFrom?: string;
   compatibilityNotes?: string[];
   playerPos?: { x: number; y: number; z: number };
+  spawnPoint?: { x: number; y: number; z: number };
+  enabledPackIds?: string[];
+  gameRules?: GameRules;
+  formatVersion?: number;
+  seedProfileId?: string;
+}
+
+export interface CustomEntityDef {
+  id: string;
+  name: string;
+  packId: string;
+  health: number;
+  speed: number;
+  scale: number;
+  color: string;
+  accentColor?: string;
+  category: 'passive' | 'hostile' | 'neutral' | 'boss';
+  attackDamage?: number;
+  lootItem?: string;
+  hasComponents: string[];
 }
 
 export interface PackManifest {
@@ -167,9 +299,17 @@ export interface PackManifest {
   fileSize: number;
   dependencies: string[];
   missingDependencies: string[];
-  textureOverrides: Record<string, string>; // blockKey -> dataURL
+  textureOverrides: Record<string, string>;
   customBlocks: { key: string; name: string; color: string; hardness?: number; emissive?: number }[];
   customRecipes: Recipe[];
+  customEntities?: CustomEntityDef[];
+  scripts?: { path: string; code: string }[];
+  functions?: Record<string, string>;
+  lootTables?: Record<string, unknown>;
+  spawnRules?: Record<string, unknown>;
+  tradeTables?: Record<string, unknown>;
+  geoModels?: Record<string, unknown>;
+  scriptApiVersion?: string;
   warnings: string[];
   errors: string[];
   stats: {
@@ -179,8 +319,17 @@ export interface PackManifest {
     entitiesDetected: number;
     structuresDetected: number;
     chunksDetected: number;
+    scriptsDetected?: number;
+    functionsDetected?: number;
   };
   rawManifest?: Record<string, unknown>;
+}
+
+export interface AddonConflict {
+  severity: 'warn' | 'error';
+  subject: string;
+  packNames: string[];
+  detail: string;
 }
 
 export interface ImportReport {
@@ -221,6 +370,7 @@ export interface RemotePlayer {
   health: number;
   mode: string;
   role: 'admin' | 'member';
+  dimension?: DimensionId;
 }
 
 export interface MultiplayerRoomInfo {
@@ -232,6 +382,40 @@ export interface MultiplayerRoomInfo {
   weather: WeatherType;
   worldTime: number;
   modifications: number;
+  addons?: string[];
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  category: 'story' | 'mining' | 'combat' | 'redstone' | 'dimensions' | 'addons';
+  color: string;
+  xpReward: number;
+}
+
+export interface VillagerTrade {
+  id: string;
+  profession: 'farmer' | 'blacksmith' | 'librarian' | 'cleric' | 'toolsmith';
+  costKey: string;
+  costCount: number;
+  outputKey: string;
+  outputCount: number;
+  maxUses: number;
+  xpReward: number;
+}
+
+export interface BossInfo {
+  id: string;
+  name: string;
+  health: number;
+  maxHealth: number;
+  kind: 'aether_dragon' | 'warden';
+}
+
+export interface ScoreboardState {
+  objective: string;
+  entries: { name: string; score: number }[];
 }
 
 export type ActivePanel =
@@ -240,14 +424,23 @@ export type ActivePanel =
   | 'crafting'
   | 'furnace'
   | 'chest'
+  | 'barrel'
+  | 'shulker'
   | 'station'
   | 'pause'
   | 'settings'
+  | 'controls'
   | 'import'
   | 'worlds'
   | 'multiplayer'
+  | 'servers'
   | 'packs'
+  | 'library'
+  | 'storage'
+  | 'achievements'
+  | 'trading'
   | 'character'
+  | 'players'
   | 'chat';
 
 export interface HudSnapshot {
@@ -267,11 +460,39 @@ export interface HudSnapshot {
   mpConnected: boolean;
   mpPlayerCount: number;
   mpRoomName: string;
+  activeEffects: ActiveEffect[];
+  boss: BossInfo | null;
+  titleBanner: { title: string; subtitle: string; alpha: number } | null;
+  sleeping: boolean;
+  spawnPoint: { x: number; y: number; z: number };
+  fishingCast: boolean;
+  scoreboard: ScoreboardState | null;
+  temperature: string;
+  xpToNext: number;
+  offhandKey: string | null;
+  holdingShield: boolean;
 }
+
+export type MobKind =
+  | 'pig'
+  | 'cow'
+  | 'sheep'
+  | 'chicken'
+  | 'villager'
+  | 'zombie'
+  | 'skeleton'
+  | 'creeper'
+  | 'spider'
+  | 'squid'
+  | 'bird'
+  | 'golem'
+  | 'aether_dragon'
+  | 'warden'
+  | 'custom';
 
 export interface MobInfo {
   id: string;
-  kind: 'pig' | 'cow' | 'sheep' | 'chicken' | 'villager' | 'zombie' | 'skeleton' | 'creeper' | 'spider' | 'squid' | 'bird' | 'golem';
+  kind: MobKind;
   name: string;
   category: 'passive' | 'hostile' | 'neutral' | 'villager' | 'aquatic' | 'flying' | 'boss';
   x: number;
@@ -289,4 +510,8 @@ export interface MobInfo {
   wanderTimer: number;
   targetYaw: number;
   state: 'idle' | 'wander' | 'chase' | 'flee' | 'windup';
+  profession?: VillagerTrade['profession'];
+  customDef?: CustomEntityDef;
+  breedCooldown?: number;
 }
+
