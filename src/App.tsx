@@ -29,6 +29,7 @@ import {
 } from './components/ExtraModals';
 import { ImportModal } from './components/ImportModal';
 import { InventoryModal } from './components/InventoryModal';
+import { ItemIcon } from './components/ItemIcon';
 import { MobileControls } from './components/MobileControls';
 import { ServerBrowserModal } from './components/ServerBrowserModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -1481,10 +1482,7 @@ export default function App() {
                   title={`Offhand: ${offhandItem?.name ?? offhand.key} (F to swap)`}
                 >
                   <span className="absolute top-0.5 left-1 text-[8px] font-mono text-sky-300">F</span>
-                  <span
-                    className="w-6 h-6 rounded-sm border border-black/35"
-                    style={{ backgroundColor: offhandItem?.color ?? '#64748b' }}
-                  />
+                  <ItemIcon itemKey={offhand.key} size={28} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
                 </button>
               )}
               <div className="flex items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-xl shadow-xl">
@@ -1508,14 +1506,7 @@ export default function App() {
                       <span className="absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">{idx + 1}</span>
                       {hasEnch && <Sparkles className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-purple-300" />}
                       {item && (
-                        <span
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-sm border border-black/35"
-                          style={{
-                            background: item.accent
-                              ? `linear-gradient(135deg, ${item.color} 55%, ${item.accent} 100%)`
-                              : item.color,
-                          }}
-                        />
+                        <ItemIcon itemKey={item.key} size={32} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
                       )}
                       {st && st.count > 1 && (
                         <span className="absolute bottom-0.5 right-1 text-[10px] font-mono tabular-nums font-bold text-white drop-shadow">

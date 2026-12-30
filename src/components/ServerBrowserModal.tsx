@@ -32,6 +32,7 @@ import {
   fetchServerResourcePack,
   JavaBridgeClient,
   loadSavedServers,
+  mergeDefaultServers,
   parseCommunityListJson,
   pingMinecraftServer,
   probeRakNetServer,
@@ -449,8 +450,15 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
 
               {/* Community List Import / Export */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                <span>No fake servers or fabricated player counts are included. Add real public/community servers to ping them live.</span>
-                <div className="flex items-center gap-2">
+                <span>12 real public Java & Bedrock server addresses are pre-loaded. Click <strong className="text-slate-200">Refresh</strong> to ping live status & player counts.</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateServers(mergeDefaultServers(servers))}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 cursor-pointer"
+                  >
+                    <Globe className="w-3 h-3" /> Load Presets
+                  </button>
                   <input
                     ref={communityFileRef}
                     type="file"
@@ -495,8 +503,15 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
                   <Server className="w-9 h-9 text-slate-500 mx-auto mb-3" />
                   <p className="text-sm font-medium text-white">No servers added yet</p>
                   <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                    Click <strong className="text-emerald-300">Add Server</strong> to enter any real Java (TCP 25565) or Bedrock (UDP 19132) domain or IP to query live status, MOTD, version, icon, and latency.
+                    Click <strong className="text-emerald-300">Load Presets</strong> to restore 12 real Java & Bedrock public servers, or <strong className="text-emerald-300">Add Server</strong> to enter your own IP or domain.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => updateServers(mergeDefaultServers(servers))}
+                    className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5" /> Load Public Servers (12)
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5">

@@ -23,6 +23,7 @@ import {
   RemotePlayer,
   VillagerTrade,
 } from '../game/types';
+import { ItemIcon } from './ItemIcon';
 import { ACHIEVEMENTS, getKeyLabel, VILLAGER_TRADES } from '../game/gameplay';
 import { clearAllBackups, getStorageStats, triggerDownload } from '../game/storage';
 import { generateSamplePackZip } from '../game/addons';
@@ -121,13 +122,17 @@ export function TradingModal({
           return (
             <div key={t.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03]">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-4 h-4 rounded-sm border border-white/20" style={{ backgroundColor: costDef?.color ?? '#888' }} />
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded bg-black/45 border border-white/10 flex items-center justify-center shrink-0">
+                    <ItemIcon itemKey={t.costKey} size={22} />
+                  </span>
                   <span className="text-xs font-mono tabular-nums">{t.costCount} {costDef?.name ?? t.costKey}</span>
                 </div>
                 <span className="text-slate-500 text-xs">→</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-4 h-4 rounded-sm border border-white/20" style={{ backgroundColor: outDef?.color ?? '#888' }} />
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded bg-black/45 border border-white/10 flex items-center justify-center shrink-0">
+                    <ItemIcon itemKey={t.outputKey} size={22} />
+                  </span>
                   <span className="text-xs font-semibold">{t.outputCount} {outDef?.name ?? t.outputKey}</span>
                 </div>
               </div>

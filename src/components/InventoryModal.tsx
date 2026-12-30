@@ -4,6 +4,7 @@ import { formatRoman } from '../game/gameplay';
 import { recipeBook } from '../game/recipes';
 import { registry } from '../game/registry';
 import { ItemStack, Recipe } from '../game/types';
+import { ItemIcon } from './ItemIcon';
 
 interface InventoryModalProps {
   station: Recipe['station'] | 'chest' | 'barrel' | 'shulker' | 'inventory';
@@ -168,14 +169,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       >
         {item ? (
           <>
-            <span
-              className="w-7 h-7 rounded-sm border border-black/30 shadow-inner"
-              style={{
-                background: item.accent
-                  ? `linear-gradient(135deg, ${item.color} 55%, ${item.accent} 100%)`
-                  : item.color,
-              }}
-            />
+            <ItemIcon itemKey={item.key} size={34} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
             {hasEnchants && (
               <Sparkles className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-purple-300" />
             )}
@@ -448,12 +442,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           className="w-10 h-10 rounded border border-white/15 bg-black/50 flex items-center justify-center cursor-pointer hover:border-emerald-400"
                           title={item ? `${item.name} (click to remove)` : 'Click to place active hotbar item'}
                         >
-                          {item && (
-                            <span
-                              className="w-6 h-6 rounded-sm border border-black/35"
-                              style={{ backgroundColor: item.color }}
-                            />
-                          )}
+                          {item && <ItemIcon itemKey={item.key} size={28} />}
                         </button>
                       );
                     })}
@@ -517,10 +506,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className="w-8 h-8 rounded-sm border border-black/30 shrink-0"
-                        style={{ backgroundColor: out?.color ?? '#64748b' }}
-                      />
+                      <span className="w-9 h-9 rounded-md bg-black/40 border border-white/10 flex items-center justify-center shrink-0">
+                        <ItemIcon itemKey={r.output.key} size={30} />
+                      </span>
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-white truncate">
                           {out?.name ?? r.output.key}

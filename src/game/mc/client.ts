@@ -6,32 +6,78 @@ import {
   ServerPingResult,
 } from './types';
 
-const STORAGE_KEY = 'aethercraft_mc_servers_v1';
+const STORAGE_KEY = 'aethercraft_mc_servers_v2';
+const LEGACY_STORAGE_KEY = 'aethercraft_mc_servers_v1';
 
-// ZERO fake servers, ZERO plain-text passwords! Only user-added entries are stored.
+// Real, well-known public Minecraft Java & Bedrock server addresses.
+// ZERO fake player counts, latency, icons, or MOTDs — status is always fetched live via /api/mc/ping.
+export const DEFAULT_PUBLIC_SERVERS: Omit<SavedServer, 'id' | 'addedAt'>[] = [
+  // Java Edition (TCP 25565)
+  { name: 'Hypixel', host: 'mc.hypixel.net', port: 25565, edition: 'java', favorite: true, gameModeTag: 'Minigames', notes: 'Public Java network (online-mode).' },
+  { name: 'CubeCraft Java', host: 'play.cubecraft.net', port: 25565, edition: 'java', favorite: false, gameModeTag: 'Minigames', notes: 'SkyWars, EggWars & Lucky Islands.' },
+  { name: 'Wynncraft', host: 'play.wynncraft.com', port: 25565, edition: 'java', favorite: false, gameModeTag: 'MMORPG', notes: 'Large fantasy RPG server.' },
+  { name: 'DonutSMP', host: 'donutsmp.net', port: 25565, edition: 'java', favorite: false, gameModeTag: 'SMP', notes: 'Public hardcore survival SMP.' },
+  { name: 'JartexNetwork', host: 'play.jartexnetwork.com', port: 25565, edition: 'java', favorite: false, gameModeTag: 'Survival', notes: 'Community network supporting multiple versions.' },
+  { name: '2b2t', host: '2b2t.org', port: 25565, edition: 'java', favorite: false, gameModeTag: 'Anarchy', notes: 'Oldest anarchy server in Minecraft.' },
+  // Bedrock Edition (UDP 19132)
+  { name: 'CubeCraft Bedrock', host: 'mco.cubecraft.net', port: 19132, edition: 'bedrock', favorite: true, gameModeTag: 'Minigames', notes: 'Official featured Bedrock partner server.' },
+  { name: 'The Hive', host: 'geo.hivebedrock.network', port: 19132, edition: 'bedrock', favorite: true, gameModeTag: 'Minigames', notes: 'Featured Bedrock minigames network.' },
+  { name: 'Lifeboat Network', host: 'mco.lbsg.net', port: 19132, edition: 'bedrock', favorite: false, gameModeTag: 'Survival', notes: 'Featured Bedrock survival & minigames.' },
+  { name: 'Galaxite', host: 'play.galaxite.net', port: 19132, edition: 'bedrock', favorite: false, gameModeTag: 'Minigames', notes: 'Featured Bedrock arcade server.' },
+  { name: 'Mineville', host: 'play.mineville.org', port: 19132, edition: 'bedrock', favorite: false, gameModeTag: 'Survival', notes: 'Featured Bedrock city & skyblock server.' },
+  { name: 'Pixel Paradise', host: 'play.pixelparadise.gg', port: 19132, edition: 'bedrock', favorite: false, gameModeTag: 'Survival', notes: 'Featured Bedrock adventure & survival.' },
+];
+
+export function buildDefaultPresetServers(now = Date.now()): SavedServer[] {
+  return DEFAULT_PUBLIC_SERVERS.map((s, idx) => ({
+    ...s,
+    id: `preset_${s.edition}_${idx}_${s.host.replace(/[^a-z0-9]/gi, '_')}`,
+    addedAt: now,
+  }));
+}
+
+export function mergeDefaultServers(existing: SavedServer[]): SavedServer[] {
+  const seen = new Set(existing.map((s) => `${s.edition}:${s.host.toLowerCase()}:${s.port}`));
+  const additions = buildDefaultPresetServers().filter(
+    (s) => !seen.has(`${s.edition}:${s.host.toLowerCase()}:${s.port}`),
+  );
+  return [...existing, ...additions];
+}
+
+function normalizeServerArray(raw: string | null): SavedServer[] {
+  if (!raw) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter((s): s is SavedServer => Boolean(s && typeof s.host === 'string' && typeof s.id === 'string'))
+    .map((s) => ({
+      id: s.id,
+      name: String(s.name || s.host).slice(0, 60),
+      host: String(s.host).trim().slice(0, 253),
+      port: Math.max(1, Math.min(65535, Math.floor(Number(s.port) || (s.edition === 'bedrock' ? 19132 : 25565)))),
+      edition: s.edition === 'bedrock' ? 'bedrock' : 'java',
+      favorite: Boolean(s.favorite),
+      lastJoinedAt: typeof s.lastJoinedAt === 'number' ? s.lastJoinedAt : undefined,
+      addedAt: typeof s.addedAt === 'number' ? s.addedAt : Date.now(),
+      preferredUsername: typeof s.preferredUsername === 'string' ? s.preferredUsername.slice(0, 16) : undefined,
+      notes: typeof s.notes === 'string' ? s.notes.slice(0, 180) : undefined,
+      gameModeTag: typeof s.gameModeTag === 'string' ? s.gameModeTag.slice(0, 32) : undefined,
+    }));
+}
+
+// ZERO plain-text passwords! Seeds real public server addresses on first visit or v1->v2 upgrade.
 export function loadSavedServers(): SavedServer[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((s): s is SavedServer => Boolean(s && typeof s.host === 'string' && typeof s.id === 'string'))
-      .map((s) => ({
-        id: s.id,
-        name: String(s.name || s.host).slice(0, 60),
-        host: String(s.host).trim().slice(0, 253),
-        port: Math.max(1, Math.min(65535, Math.floor(Number(s.port) || (s.edition === 'bedrock' ? 19132 : 25565)))),
-        edition: s.edition === 'bedrock' ? 'bedrock' : 'java',
-        favorite: Boolean(s.favorite),
-        lastJoinedAt: typeof s.lastJoinedAt === 'number' ? s.lastJoinedAt : undefined,
-        addedAt: typeof s.addedAt === 'number' ? s.addedAt : Date.now(),
-        preferredUsername: typeof s.preferredUsername === 'string' ? s.preferredUsername.slice(0, 16) : undefined,
-        notes: typeof s.notes === 'string' ? s.notes.slice(0, 180) : undefined,
-        gameModeTag: typeof s.gameModeTag === 'string' ? s.gameModeTag.slice(0, 32) : undefined,
-      }));
+    if (raw === null) {
+      const legacy = normalizeServerArray(localStorage.getItem(LEGACY_STORAGE_KEY));
+      const seeded = mergeDefaultServers(legacy);
+      saveSavedServers(seeded);
+      return seeded;
+    }
+    return normalizeServerArray(raw);
   } catch {
-    return [];
+    return buildDefaultPresetServers();
   }
 }
 
