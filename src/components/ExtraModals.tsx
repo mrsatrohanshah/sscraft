@@ -31,8 +31,8 @@ import { registry } from '../game/registry';
 
 function ModalFrame({ title, icon, onClose, width = 'max-w-3xl', children }: { title: string; icon: React.ReactNode; onClose: () => void; width?: string; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className={`w-full ${width} max-h-[86vh] flex flex-col rounded-2xl border border-white/15 bg-[#10161c] text-slate-100 shadow-2xl overflow-hidden`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 safe-pad-modal">
+      <div className={`w-full ${width} max-h-[92dvh] flex flex-col rounded-2xl border border-white/15 bg-[#10161c] text-slate-100 shadow-2xl overflow-hidden`}>
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
           <div className="flex items-center gap-2.5 text-sm font-semibold tracking-wide uppercase font-display">
             {icon}

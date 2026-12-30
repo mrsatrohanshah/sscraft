@@ -7,7 +7,9 @@ import {
   Heart,
   Keyboard,
   Library,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Pause,
   Save,
   Settings,
@@ -191,6 +193,36 @@ function mergeSettings(raw: Partial<GameSettings> | null): GameSettings {
   };
 }
 
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(pointer: coarse)').matches ||
+      navigator.maxTouchPoints > 0 ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
+  );
+}
+
+function getInitialSettings(): GameSettings {
+  const isTouch = detectTouchDevice();
+  const base: GameSettings = { ...DEFAULT_SETTINGS, mobileControls: isTouch };
+  try {
+    const raw = localStorage.getItem('aethercraft_settings');
+    if (raw) {
+      const merged = mergeSettings(JSON.parse(raw) as Partial<GameSettings>);
+      // Auto-enable touch controls once for returning mobile users who previously loaded with default false
+      if (isTouch && !localStorage.getItem('aethercraft_touch_init_v1')) {
+        localStorage.setItem('aethercraft_touch_init_v1', '1');
+        merged.mobileControls = true;
+      }
+      return merged;
+    }
+    if (isTouch) localStorage.setItem('aethercraft_touch_init_v1', '1');
+  } catch {
+    // ignore
+  }
+  return base;
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<VoxelGameEngine | null>(null);
@@ -204,16 +236,56 @@ export default function App() {
   const [activeChestKey, setActiveChestKey] = useState<string>('default');
   const [tradeProfession, setTradeProfession] = useState<VillagerTrade['profession']>('farmer');
   const [showPlayersTab, setShowPlayersTab] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const isTouchRef = useRef<boolean>(detectTouchDevice());
 
-  const [settings, setSettings] = useState<GameSettings>(() => {
+  const [settings, setSettings] = useState<GameSettings>(getInitialSettings);
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+      setTimeout(() => engineRef.current?.handleResize(), 60);
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs as EventListener);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs as EventListener);
+    };
+  }, []);
+
+  const enterFullscreen = useCallback(async () => {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (document.fullscreenElement || doc.webkitFullscreenElement) return;
     try {
-      const raw = localStorage.getItem('aethercraft_settings');
-      if (raw) return mergeSettings(JSON.parse(raw) as Partial<GameSettings>);
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+      } else if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Gracefully ignore when iframe or iOS Safari blocks programmatic fullscreen
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      } else {
+        await enterFullscreen();
+      }
     } catch {
       // ignore
     }
-    return DEFAULT_SETTINGS;
-  });
+  }, [enterFullscreen]);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [mode, setMode] = useState<GameMode>('survival');
@@ -873,9 +945,11 @@ export default function App() {
   }, [activePanel, screen, handleSettingsChange]);
 
   const startGame = () => {
+    enterFullscreen();
     setScreen('playing');
     setActivePanel(null);
     engineRef.current?.enterPlayMode();
+    setTimeout(() => engineRef.current?.handleResize(), 120);
   };
 
   // Crafting logic
@@ -1091,9 +1165,9 @@ export default function App() {
   const activeInvStack = inventory[activeSlot];
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0b0e11] text-[#eef2f0]">
+    <div className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-[#0b0e11] text-[#eef2f0]">
       {/* Isolated WebGL2 Canvas Mount (zero React re-render churn) */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+      <div ref={mountRef} className="absolute inset-0 w-full h-full touch-none" />
 
       {/* Damage / Lightning / Sleep Overlays */}
       {hud.hitFlash > 0.02 && (
@@ -1125,17 +1199,28 @@ export default function App() {
       {/* TITLE SCREEN (Live World Camera Orbit + Bespoke SVG Title Lockup) */}
       {/* ================================================================= */}
       {screen === 'title' && activePanel === null && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-8 sm:p-12 bg-gradient-to-b from-black/45 via-transparent to-black/65">
-          {/* Top Quiet Context */}
-          <div className="flex items-center justify-between text-xs text-slate-200/85">
-            <span>{activeWorld.name} · Seed {activeWorld.seed}</span>
-            <span>
-              {packs.filter((p) => p.enabled).length} Packs · {unlockedAchievements.size}/{ACHIEVEMENTS.length} Achievements
-            </span>
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto safe-pad-hud sm:p-10 bg-gradient-to-b from-black/45 via-transparent to-black/65">
+          {/* Top Quiet Context + Fullscreen */}
+          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-200/85 shrink-0">
+            <span className="truncate">{activeWorld.name} · Seed {activeWorld.seed}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline">
+                {packs.filter((p) => p.enabled).length} Packs · {unlockedAchievements.size}/{ACHIEVEMENTS.length} Achievements
+              </span>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="pointer-events-auto flex items-center gap-1 px-2.5 py-1 rounded-md border border-white/15 bg-[#0b0e11]/75 hover:bg-[#19212a] text-slate-100 cursor-pointer"
+                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Center Lockup & Primary Actions */}
-          <div className="pointer-events-auto flex flex-col items-center text-center gap-6 my-auto">
+          <div className="pointer-events-auto flex flex-col items-center text-center gap-3 sm:gap-5 my-auto py-3">
             <svg viewBox="0 0 640 132" className="w-[min(560px,86vw)] h-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]" aria-label="Aethercraft">
               <defs>
                 <linearGradient id="acMetal" x1="0" y1="0" x2="0" y2="1">
@@ -1183,13 +1268,13 @@ export default function App() {
             </div>
 
             {/* Instant Render Style Switcher */}
-            <div className="flex items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-lg">
+            <div className="flex flex-wrap justify-center items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-lg max-w-[96vw]">
               {(
                 [
-                  { id: 'vanilla_plus', label: 'Vanilla+' },
-                  { id: 'realistic', label: 'Realistic' },
-                  { id: 'pathtracing', label: 'Path Tracing / Cinematic' },
-                ] as { id: RenderMode; label: string }[]
+                  { id: 'vanilla_plus', label: 'Vanilla+', short: 'Vanilla+' },
+                  { id: 'realistic', label: 'Realistic', short: 'Realistic' },
+                  { id: 'pathtracing', label: 'Path Tracing / Cinematic', short: 'Cinematic' },
+                ] as { id: RenderMode; label: string; short: string }[]
               ).map((m) => (
                 <button
                   key={m.id}
@@ -1199,47 +1284,48 @@ export default function App() {
                     handleSettingsChange({ ...settings, renderMode: m.id, textureQuality: nextTex, exposure: nextExp });
                     engineRef.current?.setRenderMode(m.id);
                   }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     settings.renderMode === m.id
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {m.label}
+                  <span className="sm:hidden">{m.short}</span>
+                  <span className="hidden sm:inline">{m.label}</span>
                 </button>
               ))}
             </div>
 
             {/* Secondary Menu Bar */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button onClick={() => setActivePanel('worlds')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-[96vw]">
+              <button onClick={() => setActivePanel('worlds')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Worlds
               </button>
-              <button onClick={() => setActivePanel('servers')} className="px-4 py-2 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
-                Server Browser
+              <button onClick={() => setActivePanel('servers')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Servers
               </button>
-              <button onClick={() => setActivePanel('multiplayer')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
-                Private Rooms
+              <button onClick={() => setActivePanel('multiplayer')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Rooms
               </button>
-              <button onClick={() => setActivePanel('import')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+              <button onClick={() => setActivePanel('import')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Add-ons
               </button>
-              <button onClick={() => setActivePanel('library')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+              <button onClick={() => setActivePanel('library')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Library
               </button>
-              <button onClick={() => setActivePanel('achievements')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
-                Achievements
+              <button onClick={() => setActivePanel('achievements')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+                Goals
               </button>
-              <button onClick={() => setActivePanel('controls')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+              <button onClick={() => setActivePanel('controls')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Controls
               </button>
-              <button onClick={() => setActivePanel('settings')} className="px-4 py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
+              <button onClick={() => setActivePanel('settings')} className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#11161c]/88 hover:bg-[#1a222b] border border-white/15 text-slate-100 text-xs font-medium rounded-lg transition-colors cursor-pointer">
                 Settings
               </button>
             </div>
           </div>
 
-          <div className="text-center text-xs text-slate-200/80 tracking-wide">
+          <div className="hidden sm:block text-center text-xs text-slate-200/80 tracking-wide shrink-0">
             WASD Move · Q Drop · F Offhand · E Inventory · T Chat · / Command · F1 HUD · F3 Debug · F5 View · Tab Players
           </div>
         </div>
@@ -1249,29 +1335,31 @@ export default function App() {
       {/* ACTIVE GAMEPLAY HUD (Respects F1 hideHud, Zero backdrop-blur)     */}
       {/* ================================================================= */}
       {screen === 'playing' && !settings.hideHud && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between safe-pad-hud sm:p-4">
           {/* Top Row */}
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-2">
             {/* Compact Top-Left World Readout */}
-            <div className="space-y-2">
-              <div className="bg-[#0b0e11]/72 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono tabular-nums">
+            <div className="space-y-2 min-w-0 max-w-[calc(100vw-200px)] sm:max-w-none">
+              <div className="bg-[#0b0e11]/72 border border-white/10 rounded-lg px-2 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-xs text-slate-200 font-mono tabular-nums truncate">
                 <span>
                   {Math.floor(hud.vitals.x)}, {Math.floor(hud.vitals.y)}, {Math.floor(hud.vitals.z)}
                 </span>
-                <span className="mx-1.5 text-slate-500">·</span>
-                <span className="capitalize">{hud.vitals.biome}</span>
-                <span className="mx-1.5 text-slate-500">·</span>
-                <span>{hud.temperature}</span>
-                <span className="mx-1.5 text-slate-500">·</span>
-                <span>{timeLabel}</span>
-                <span className="mx-1.5 text-slate-500">·</span>
-                <span className="capitalize">{hud.weather}</span>
-                <span className="mx-1.5 text-slate-500">·</span>
+                <span className="hidden sm:inline">
+                  <span className="mx-1.5 text-slate-500">·</span>
+                  <span className="capitalize">{hud.vitals.biome}</span>
+                  <span className="mx-1.5 text-slate-500">·</span>
+                  <span>{hud.temperature}</span>
+                  <span className="mx-1.5 text-slate-500">·</span>
+                  <span>{timeLabel}</span>
+                  <span className="mx-1.5 text-slate-500">·</span>
+                  <span className="capitalize">{hud.weather}</span>
+                </span>
+                <span className="mx-1 sm:mx-1.5 text-slate-500">·</span>
                 <span>{hud.fps} FPS</span>
                 {mpConnected && (
                   <>
-                    <span className="mx-1.5 text-slate-500">·</span>
-                    <span className="text-emerald-400">{hud.mpPlayerCount} Online</span>
+                    <span className="mx-1 sm:mx-1.5 text-slate-500">·</span>
+                    <span className="text-emerald-400">{hud.mpPlayerCount}</span>
                   </>
                 )}
               </div>
@@ -1325,45 +1413,52 @@ export default function App() {
             )}
 
             {/* Right Utility Buttons & Scoreboard */}
-            <div className="flex flex-col items-end gap-2">
-              <div className="pointer-events-auto flex items-center gap-1.5">
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
+                <button
+                  onClick={toggleFullscreen}
+                  className="p-1.5 sm:p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+                </button>
                 <button
                   onClick={() => {
                     setStationType('inventory');
                     setActivePanel('inventory');
                   }}
-                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  className="p-1.5 sm:p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
                   title="Inventory (E)"
                 >
-                  <Backpack className="w-4 h-4" />
+                  <Backpack className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   onClick={() => engineRef.current?.cyclePerspective()}
-                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  className="hidden sm:inline-flex p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
                   title="Camera Perspective (F5)"
                 >
                   <Camera className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => setActivePanel('chat')}
-                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  className="p-1.5 sm:p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
                   title="Chat & Commands (T / /)"
                 >
-                  <MessageSquare className="w-4 h-4" />
+                  <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   onClick={() => handleSettingsChange({ ...settings, muted: !settings.muted })}
-                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  className="p-1.5 sm:p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
                   title="Toggle Audio"
                 >
-                  {settings.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+                  {settings.muted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
                 </button>
                 <button
                   onClick={() => setActivePanel('pause')}
-                  className="p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
+                  className="p-1.5 sm:p-2 bg-[#0b0e11]/75 hover:bg-[#19212a] border border-white/12 rounded-lg text-slate-200 cursor-pointer"
                   title="Pause (Esc)"
                 >
-                  <Pause className="w-4 h-4" />
+                  <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
               </div>
 
@@ -1415,7 +1510,7 @@ export default function App() {
                   )}
                 </div>
               )}
-              {!hud.pointerLocked && !settings.mobileControls && (
+              {!hud.pointerLocked && !settings.mobileControls && !isTouchRef.current && (
                 <button
                   onClick={() => engineRef.current?.requestPointerLock()}
                   className="pointer-events-auto absolute top-[62%] px-4 py-1.5 bg-[#0b0e11]/82 hover:bg-emerald-600 border border-white/20 text-xs text-white rounded-md cursor-pointer"
@@ -1473,19 +1568,19 @@ export default function App() {
               </div>
             )}
 
-            {/* Offhand + 9-Slot Interactive Hotbar */}
-            <div className="pointer-events-auto flex items-center gap-2">
+            {/* Offhand + 9-Slot Responsive Hotbar (fits 320px+ portrait & full PC) */}
+            <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 max-w-full">
               {offhand && (
                 <button
                   onClick={handleSwapOffhand}
-                  className="relative w-11 h-11 rounded-lg border border-sky-400/45 bg-[#0b0e11]/85 flex items-center justify-center cursor-pointer"
+                  className="relative w-[clamp(30px,8.5vw,44px)] h-[clamp(30px,8.5vw,44px)] rounded-lg border border-sky-400/45 bg-[#0b0e11]/85 flex items-center justify-center shrink-0 cursor-pointer"
                   title={`Offhand: ${offhandItem?.name ?? offhand.key} (F to swap)`}
                 >
-                  <span className="absolute top-0.5 left-1 text-[8px] font-mono text-sky-300">F</span>
-                  <ItemIcon itemKey={offhand.key} size={28} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
+                  <span className="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-mono text-sky-300">F</span>
+                  <ItemIcon itemKey={offhand.key} size={24} className="w-[70%] h-[70%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
                 </button>
               )}
-              <div className="flex items-center gap-1 bg-[#0b0e11]/82 border border-white/12 p-1 rounded-xl shadow-xl">
+              <div className="flex items-center gap-0.5 sm:gap-1 bg-[#0b0e11]/82 border border-white/12 p-0.5 sm:p-1 rounded-xl shadow-xl">
                 {inventory.slice(0, 9).map((st, idx) => {
                   const item = st ? registry.getItem(st.key) : undefined;
                   const active = activeSlot === idx;
@@ -1494,7 +1589,7 @@ export default function App() {
                     <button
                       key={idx}
                       onClick={() => setActiveSlot(idx)}
-                      className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
+                      className={`relative w-[clamp(30px,9.2vw,48px)] h-[clamp(30px,9.2vw,48px)] rounded-md sm:rounded-lg border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                         active
                           ? 'bg-emerald-500/22 border-emerald-400 scale-[1.04]'
                           : hasEnch
@@ -1503,13 +1598,13 @@ export default function App() {
                       }`}
                       title={item?.name ?? `Slot ${idx + 1}`}
                     >
-                      <span className="absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">{idx + 1}</span>
-                      {hasEnch && <Sparkles className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-purple-300" />}
+                      <span className="hidden sm:inline absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">{idx + 1}</span>
+                      {hasEnch && <Sparkles className="absolute top-0.5 right-0.5 w-2 h-2 sm:w-2.5 sm:h-2.5 text-purple-300" />}
                       {item && (
-                        <ItemIcon itemKey={item.key} size={32} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
+                        <ItemIcon itemKey={item.key} size={32} className="w-[72%] h-[72%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
                       )}
                       {st && st.count > 1 && (
-                        <span className="absolute bottom-0.5 right-1 text-[10px] font-mono tabular-nums font-bold text-white drop-shadow">
+                        <span className="absolute bottom-0 right-0.5 sm:bottom-0.5 sm:right-1 text-[9px] sm:text-[10px] font-mono tabular-nums font-bold text-white drop-shadow">
                           {st.count}
                         </span>
                       )}
@@ -1519,13 +1614,13 @@ export default function App() {
               </div>
             </div>
             {activeInvStack && (
-              <div className="text-[11px] text-slate-300/85">
+              <div className="hidden sm:block text-[11px] text-slate-300/85">
                 {activeInvStack.customName ?? registry.getItem(activeInvStack.key)?.name ?? activeInvStack.key}
               </div>
             )}
           </div>
 
-          {/* Customizable Android Multi-Touch Controls */}
+          {/* Customizable Android / Mobile Multi-Touch Controls */}
           {settings.mobileControls && activePanel === null && (
             <MobileControls
               config={settings.mobileHud}
@@ -1533,7 +1628,8 @@ export default function App() {
               sprinting={hud.vitals.sprinting}
               onMove={(x, y) => engineRef.current?.setTouchInput(x, y)}
               onLook={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
-              onJump={() => engineRef.current?.triggerJump()}
+              onJumpStart={() => engineRef.current?.setTouchJump(true)}
+              onJumpEnd={() => engineRef.current?.setTouchJump(false)}
               onBreakStart={() => {
                 engineRef.current?.triggerPrimaryAction();
                 engineRef.current?.setTouchMining(true);
@@ -1606,8 +1702,8 @@ export default function App() {
       {/* PAUSE MENU                                                        */}
       {/* ================================================================= */}
       {activePanel === 'pause' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/78 p-4">
-          <div className="w-full max-w-md bg-[#11161c] border border-white/12 rounded-xl p-6 space-y-3 shadow-2xl">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/78 safe-pad-modal">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#11161c] border border-white/12 rounded-xl p-5 sm:p-6 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between mb-2">
               <div>
                 <h2 className="font-display text-xl font-semibold text-white">Game Paused</h2>
@@ -1680,6 +1776,10 @@ export default function App() {
               <button onClick={() => setActivePanel('settings')} className="py-2 bg-white/8 hover:bg-white/14 border border-white/10 text-slate-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
                 <Settings className="w-3.5 h-3.5" /> Settings
               </button>
+              <button onClick={toggleFullscreen} className="col-span-2 py-2 bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/40 text-emerald-100 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              </button>
             </div>
             <button
               onClick={() => {
@@ -1699,7 +1799,7 @@ export default function App() {
       {/* CHAT & COMMAND PANEL (Live Autocomplete)                          */}
       {/* ================================================================= */}
       {activePanel === 'chat' && (
-        <div className="fixed bottom-24 left-4 z-40 w-[min(460px,92vw)] bg-[#0b0e11]/94 border border-white/15 rounded-xl overflow-hidden shadow-2xl">
+        <div className="fixed top-14 sm:top-auto sm:bottom-24 left-2 right-2 sm:left-4 sm:right-auto z-40 sm:w-[min(460px,92vw)] bg-[#0b0e11]/94 border border-white/15 rounded-xl overflow-hidden shadow-2xl">
           <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 text-xs text-slate-300">
             <span>{mpConnected ? `Room: ${mpRoomName}` : 'Chat & Commands (/help for list)'}</span>
             <button onClick={() => setActivePanel(null)} className="text-slate-400 hover:text-white cursor-pointer">

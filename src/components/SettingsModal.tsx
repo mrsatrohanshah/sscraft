@@ -48,8 +48,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const update = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 p-4">
-      <div className="w-full max-w-3xl max-h-[86vh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 safe-pad-modal">
+      <div className="w-full max-w-3xl max-h-[92dvh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <h2 className="font-display text-xl font-semibold text-white">Settings & Controls</h2>
           <div className="flex items-center gap-3">

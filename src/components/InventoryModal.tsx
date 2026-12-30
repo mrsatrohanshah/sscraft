@@ -158,7 +158,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         onDoubleClick={opts.onDoubleClick}
         onMouseEnter={() => setHoveredStack(stack)}
         onMouseLeave={() => setHoveredStack(null)}
-        className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+        className={`relative w-full aspect-square max-w-12 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
           opts.highlighted
             ? 'bg-emerald-500/20 border-emerald-400'
             : hasEnchants
@@ -169,7 +169,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       >
         {item ? (
           <>
-            <ItemIcon itemKey={item.key} size={34} className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
+            <ItemIcon itemKey={item.key} size={34} className="w-[72%] h-[72%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]" />
             {hasEnchants && (
               <Sparkles className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-purple-300" />
             )}
@@ -195,8 +195,8 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 p-4">
-      <div className="w-full max-w-5xl max-h-[88vh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 safe-pad-modal">
+      <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-white/10">
           <div className="flex items-center gap-2.5">
@@ -237,15 +237,15 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
           {/* Left: Container + Armor + Backpack + Hotbar */}
-          <div className="lg:col-span-6 space-y-4">
+          <div className="lg:col-span-6 space-y-3 sm:space-y-4">
             {isContainer && (
               <div className="space-y-2">
                 <div className="text-xs font-medium text-slate-300">
                   {station === 'shulker' ? 'Shulker Box' : station === 'barrel' ? 'Barrel Storage' : 'Chest Storage'} (click item to transfer)
                 </div>
-                <div className="grid grid-cols-9 gap-1.5">
+                <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
                   {chestSlots.slice(0, 27).map((st, idx) =>
                     renderSlot(st, `c_${idx}`, {
                       onClick: () => onMoveChest('chest', idx),
@@ -256,12 +256,12 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             )}
 
             {/* Armor & Offhand */}
-            <div className="flex items-center gap-3 bg-black/25 p-3 rounded-lg border border-white/8">
-              <div className="flex items-center gap-1.5 text-xs text-slate-400 w-14 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 bg-black/25 p-2.5 sm:p-3 rounded-lg border border-white/8">
+              <div className="flex items-center gap-1 text-xs text-slate-400 shrink-0">
                 <Shield className="w-3.5 h-3.5 text-slate-300" />
-                <span>Gear</span>
+                <span className="hidden sm:inline">Gear</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-4 gap-1 sm:gap-1.5 w-[176px] sm:w-[200px]">
                 {['Head', 'Chest', 'Legs', 'Boots'].map((lbl, i) =>
                   renderSlot(armor[i], `a_${i}`, {
                     onClick: () => onEquipArmor(i),
@@ -269,12 +269,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   }),
                 )}
               </div>
-              <div className="ml-auto flex items-center gap-2">
-                <span className="text-xs text-slate-500">Off</span>
-                {renderSlot(offhand, 'offhand', {
-                  onClick: onSwapOffhand,
-                  label: 'Off',
-                })}
+              <div className="ml-auto flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-500">Off</span>
+                <div className="w-10 sm:w-12">
+                  {renderSlot(offhand, 'offhand', {
+                    onClick: onSwapOffhand,
+                    label: 'Off',
+                  })}
+                </div>
               </div>
             </div>
 
@@ -288,7 +290,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     : 'Drag swap · Shift-click quick move · Right-click split · Double-click merge'}
                 </span>
               </div>
-              <div className="grid grid-cols-9 gap-1.5">
+              <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
                 {inventory.slice(9, 36).map((st, i) => {
                   const realIdx = i + 9;
                   return renderSlot(st, `inv_${realIdx}`, {
@@ -324,7 +326,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             {/* Hotbar (0..8) */}
             <div className="space-y-2 pt-2 border-t border-white/10">
               <div className="text-xs text-slate-400">Hotbar (Keys 1–9 · Mouse Wheel)</div>
-              <div className="grid grid-cols-9 gap-1.5">
+              <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
                 {inventory.slice(0, 9).map((st, idx) =>
                   renderSlot(st, `hb_${idx}`, {
                     invIdx: idx,

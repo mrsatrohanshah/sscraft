@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Backpack, Camera, ArrowDownToLine, ArrowUp, Pickaxe, PlusSquare, Footprints, Eye } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Backpack, Eye, ArrowDownToLine, ArrowUp, Pickaxe, PlusSquare, Footprints, ChevronDown } from 'lucide-react';
 import { MobileHudConfig } from '../game/types';
 
 interface Props {
@@ -8,7 +8,8 @@ interface Props {
   sprinting: boolean;
   onMove: (x: number, y: number) => void;
   onLook: (dx: number, dy: number) => void;
-  onJump: () => void;
+  onJumpStart: () => void;
+  onJumpEnd: () => void;
   onBreakStart: () => void;
   onBreakEnd: () => void;
   onPlace: () => void;
@@ -25,7 +26,8 @@ export function MobileControls({
   sprinting,
   onMove,
   onLook,
-  onJump,
+  onJumpStart,
+  onJumpEnd,
   onBreakStart,
   onBreakEnd,
   onPlace,
@@ -37,16 +39,74 @@ export function MobileControls({
 }: Props) {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [joyOrigin, setJoyOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
+
   const joyTouchId = useRef<number | null>(null);
   const joyCenterRef = useRef({ x: 0, y: 0 });
   const lookTouchRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const lastTapRef = useRef(0);
+  const lastActionTouchRef = useRef(0);
 
+  // Track orientation & size changes in real time and release stuck touches
+  useEffect(() => {
+    const syncSize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+    const resetTouches = () => {
+      joyTouchId.current = null;
+      lookTouchRef.current = null;
+      setKnob({ x: 0, y: 0 });
+      setJoyOrigin(null);
+      onMove(0, 0);
+      onBreakEnd();
+      onJumpEnd();
+    };
+    const onOrient = () => {
+      resetTouches();
+      setTimeout(syncSize, 80);
+      setTimeout(syncSize, 260);
+    };
+    const onVis = () => {
+      if (document.hidden) resetTouches();
+    };
+    window.addEventListener('resize', syncSize);
+    window.addEventListener('orientationchange', onOrient);
+    window.visualViewport?.addEventListener('resize', syncSize);
+    window.addEventListener('blur', resetTouches);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      resetTouches();
+      window.removeEventListener('resize', syncSize);
+      window.removeEventListener('orientationchange', onOrient);
+      window.visualViewport?.removeEventListener('resize', syncSize);
+      window.removeEventListener('blur', resetTouches);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [onMove, onBreakEnd, onJumpEnd]);
+
+  const isPortrait = viewport.h > viewport.w;
+  const isCompact = viewport.w < 420 || viewport.h < 420;
   const isLeftHanded = config.handedness === 'left';
-  const baseJoySize = Math.round(112 * config.joystickSize);
-  const maxRadius = baseJoySize * 0.4;
-  const btnPx = Math.round(48 * config.buttonSize);
+
+  // Clamp joystick & button sizes so portrait 320px-390px screens NEVER collide
+  const rawJoy = (isCompact ? 92 : 112) * config.joystickSize;
+  const baseJoySize = Math.round(Math.max(76, Math.min(isPortrait ? 116 : 138, rawJoy)));
+  const knobSize = Math.round(baseJoySize * 0.4);
+  const maxRadius = baseJoySize * 0.38;
+  const rawBtn = (isCompact ? 42 : 48) * config.buttonSize;
+  const btnPx = Math.round(Math.max(38, Math.min(isPortrait ? 52 : 58, rawBtn)));
+  const utilPx = isCompact ? 34 : 38;
   const opacityStyle = { opacity: config.opacity };
+
+  // Safe vertical offset clears the responsive hotbar + vitals bar cleanly in BOTH orientations
+  const bottomOffset = isPortrait
+    ? 'calc(max(0.5rem, var(--sab)) + 102px)'
+    : 'calc(max(0.5rem, var(--sab)) + 74px)';
+  const sideInsetLeft = 'max(0.75rem, var(--sal))';
+  const sideInsetRight = 'max(0.75rem, var(--sar))';
 
   const handleJoyStart = (e: React.TouchEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -62,7 +122,13 @@ export function MobileControls({
     const cx = config.joystickMode === 'floating' ? t.clientX : rect.left + rect.width / 2;
     const cy = config.joystickMode === 'floating' ? t.clientY : rect.top + rect.height / 2;
     joyCenterRef.current = { x: cx, y: cy };
-    if (config.joystickMode === 'floating') setJoyOrigin({ x: t.clientX, y: t.clientY });
+    if (config.joystickMode === 'floating') {
+      const half = baseJoySize / 2;
+      setJoyOrigin({
+        x: Math.max(half + 4, Math.min(viewport.w - half - 4, t.clientX)),
+        y: Math.max(half + 56, Math.min(viewport.h - half - 84, t.clientY)),
+      });
+    }
   };
 
   const handleJoyMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -82,6 +148,7 @@ export function MobileControls({
   };
 
   const handleJoyEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === joyTouchId.current) {
         joyTouchId.current = null;
@@ -93,9 +160,14 @@ export function MobileControls({
   };
 
   const handleLookStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const t = e.changedTouches[0];
-    if (!t || lookTouchRef.current) return;
-    lookTouchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+    if (lookTouchRef.current) return;
+    // Ignore touches already captured by the joystick
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === joyTouchId.current) continue;
+      lookTouchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+      break;
+    }
   };
 
   const handleLookMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -121,95 +193,204 @@ export function MobileControls({
     }
   };
 
+  const preventCtx = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+  };
+
   const btnCls =
     'flex items-center justify-center rounded-xl border border-white/25 bg-[#0e1419]/75 text-white active:scale-95 active:bg-emerald-500/70 select-none touch-none shadow-md';
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none select-none overflow-hidden">
-      {/* Multi-touch camera drag region (upper 65% of viewport away from HUD buttons) */}
+    <div
+      className="fixed inset-0 z-20 pointer-events-none select-none overflow-hidden"
+      onContextMenu={preventCtx}
+    >
+      {/* Full-playfield multi-touch camera look layer (sits behind buttons & joystick) */}
       <div
-        className={`absolute top-14 bottom-24 pointer-events-auto touch-none ${isLeftHanded ? 'left-0 right-1/3' : 'left-1/3 right-0'}`}
+        className="absolute inset-0 pointer-events-auto touch-none"
+        style={{
+          top: 'calc(max(0.5rem, var(--sat)) + 44px)',
+          bottom: 'calc(max(0.5rem, var(--sab)) + 68px)',
+        }}
         onTouchStart={handleLookStart}
         onTouchMove={handleLookMove}
         onTouchEnd={handleLookEnd}
         onTouchCancel={handleLookEnd}
       />
 
-      {/* Top quick utility bar */}
+      {/* Quick utility buttons positioned cleanly below top-right HUD bar (never overlaps!) */}
       <div
-        className="absolute top-14 right-3 flex items-center gap-2 pointer-events-auto"
-        style={opacityStyle}
+        className="absolute flex items-center gap-1.5 pointer-events-auto"
+        style={{
+          top: 'calc(max(0.5rem, var(--sat)) + 46px)',
+          right: sideInsetRight,
+          ...opacityStyle,
+        }}
       >
-        <button type="button" onClick={onCyclePerspective} className={`${btnCls} w-10 h-10`} aria-label="Perspective">
+        <button
+          type="button"
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onCyclePerspective();
+          }}
+          onClick={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onCyclePerspective();
+          }}
+          style={{ width: utilPx, height: utilPx }}
+          className={btnCls}
+          aria-label="Perspective"
+        >
           <Eye className="w-4 h-4" />
         </button>
-        <button type="button" onClick={onDrop} className={`${btnCls} w-10 h-10`} aria-label="Drop item">
+        <button
+          type="button"
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onDrop();
+          }}
+          onClick={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onDrop();
+          }}
+          style={{ width: utilPx, height: utilPx }}
+          className={btnCls}
+          aria-label="Drop item"
+        >
           <ArrowDownToLine className="w-4 h-4" />
         </button>
-        <button type="button" onClick={onOpenInventory} className={`${btnCls} w-10 h-10`} aria-label="Inventory">
+        <button
+          type="button"
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onOpenInventory();
+          }}
+          onClick={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onOpenInventory();
+          }}
+          style={{ width: utilPx, height: utilPx }}
+          className={btnCls}
+          aria-label="Inventory"
+        >
           <Backpack className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Virtual Joystick */}
+      {/* Left/Right Virtual Joystick + Stacked Sprint/Sneak directly above it (never collides horizontally!) */}
       <div
-        className={`absolute bottom-20 pointer-events-auto touch-none ${isLeftHanded ? 'right-6' : 'left-6'}`}
-        style={{ width: baseJoySize, height: baseJoySize, ...opacityStyle }}
-        onTouchStart={handleJoyStart}
-        onTouchMove={handleJoyMove}
-        onTouchEnd={handleJoyEnd}
-        onTouchCancel={handleJoyEnd}
+        className="absolute flex flex-col items-center gap-2 pointer-events-none"
+        style={{
+          bottom: bottomOffset,
+          ...(isLeftHanded ? { right: sideInsetRight } : { left: sideInsetLeft }),
+          ...opacityStyle,
+        }}
       >
+        {/* Sprint & Sneak horizontal pill pair neatly above joystick */}
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              lastActionTouchRef.current = performance.now();
+              onToggleSprint();
+            }}
+            onClick={() => {
+              if (performance.now() - lastActionTouchRef.current > 400) onToggleSprint();
+            }}
+            className={`${btnCls} w-9 h-9 ${sprinting ? 'bg-emerald-600/85 border-emerald-300' : ''}`}
+            aria-label="Toggle sprint"
+          >
+            <Footprints className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              lastActionTouchRef.current = performance.now();
+              onToggleSneak();
+            }}
+            onClick={() => {
+              if (performance.now() - lastActionTouchRef.current > 400) onToggleSneak();
+            }}
+            className={`${btnCls} w-9 h-9 ${sneaking ? 'bg-amber-600/85 border-amber-300' : ''}`}
+            aria-label="Toggle sneak"
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Virtual Joystick */}
         <div
-          className="relative w-full h-full rounded-full border-2 border-white/30 bg-[#0b1014]/55 flex items-center justify-center"
-          style={
-            config.joystickMode === 'floating' && joyOrigin
-              ? { position: 'fixed', left: joyOrigin.x - baseJoySize / 2, top: joyOrigin.y - baseJoySize / 2, width: baseJoySize, height: baseJoySize }
-              : undefined
-          }
+          className="pointer-events-auto touch-none"
+          style={{ width: baseJoySize, height: baseJoySize }}
+          onTouchStart={handleJoyStart}
+          onTouchMove={handleJoyMove}
+          onTouchEnd={handleJoyEnd}
+          onTouchCancel={handleJoyEnd}
+          onContextMenu={preventCtx}
         >
           <div
-            className="w-11 h-11 rounded-full bg-white/80 border border-emerald-400 shadow-lg"
-            style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
-          />
+            className="relative w-full h-full rounded-full border-2 border-white/30 bg-[#0b1014]/55 flex items-center justify-center"
+            style={
+              config.joystickMode === 'floating' && joyOrigin
+                ? {
+                    position: 'fixed',
+                    left: joyOrigin.x - baseJoySize / 2,
+                    top: joyOrigin.y - baseJoySize / 2,
+                    width: baseJoySize,
+                    height: baseJoySize,
+                  }
+                : undefined
+            }
+          >
+            <div
+              className="rounded-full bg-white/80 border-2 border-emerald-400 shadow-lg"
+              style={{
+                width: knobSize,
+                height: knobSize,
+                transform: `translate(${knob.x}px, ${knob.y}px)`,
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Sprint / Sneak toggles next to joystick */}
+      {/* Action buttons cluster (Break hold, Place/Use, Jump hold for fly/swim) */}
       <div
-        className={`absolute bottom-20 flex flex-col gap-2 pointer-events-auto ${isLeftHanded ? 'right-36' : 'left-36'}`}
-        style={opacityStyle}
+        className="absolute grid grid-cols-2 gap-2 pointer-events-auto"
+        style={{
+          bottom: bottomOffset,
+          ...(isLeftHanded ? { left: sideInsetLeft } : { right: sideInsetRight }),
+          ...opacityStyle,
+        }}
       >
         <button
           type="button"
-          onClick={onToggleSprint}
-          className={`${btnCls} w-10 h-10 ${sprinting ? 'bg-emerald-600/85 border-emerald-300' : ''}`}
-          aria-label="Toggle sprint"
-        >
-          <Footprints className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleSneak}
-          className={`${btnCls} w-10 h-10 ${sneaking ? 'bg-amber-600/85 border-amber-300' : ''}`}
-          aria-label="Toggle sneak"
-        >
-          <Camera className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* Action buttons cluster (Break hold, Place/Use, Jump) */}
-      <div
-        className={`absolute bottom-20 grid grid-cols-2 gap-2.5 pointer-events-auto ${isLeftHanded ? 'left-5' : 'right-5'}`}
-        style={opacityStyle}
-      >
-        <button
-          type="button"
-          onTouchStart={(e) => { e.preventDefault(); onBreakStart(); }}
-          onTouchEnd={(e) => { e.preventDefault(); onBreakEnd(); }}
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onBreakStart();
+          }}
+          onTouchEnd={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onBreakEnd();
+          }}
           onTouchCancel={onBreakEnd}
-          onMouseDown={onBreakStart}
-          onMouseUp={onBreakEnd}
+          onMouseDown={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onBreakStart();
+          }}
+          onMouseUp={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onBreakEnd();
+          }}
+          onContextMenu={preventCtx}
           style={{ width: btnPx, height: btnPx }}
           className={`${btnCls} bg-rose-950/65 border-rose-300/40`}
           aria-label="Break / Attack"
@@ -218,7 +399,16 @@ export function MobileControls({
         </button>
         <button
           type="button"
-          onClick={onPlace}
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onPlace();
+          }}
+          onClick={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onPlace();
+          }}
+          onContextMenu={preventCtx}
           style={{ width: btnPx, height: btnPx }}
           className={`${btnCls} bg-emerald-950/65 border-emerald-300/40`}
           aria-label="Place / Interact"
@@ -227,13 +417,31 @@ export function MobileControls({
         </button>
         <button
           type="button"
-          onClick={onJump}
-          style={{ width: btnPx * 2 + 10, height: btnPx }}
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            lastActionTouchRef.current = performance.now();
+            onJumpStart();
+          }}
+          onTouchEnd={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onJumpEnd();
+          }}
+          onTouchCancel={onJumpEnd}
+          onMouseDown={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onJumpStart();
+          }}
+          onMouseUp={() => {
+            if (performance.now() - lastActionTouchRef.current > 400) onJumpEnd();
+          }}
+          onContextMenu={preventCtx}
+          style={{ width: btnPx * 2 + 8, height: Math.max(38, Math.round(btnPx * 0.9)) }}
           className={`${btnCls} col-span-2 bg-sky-950/65 border-sky-300/40`}
-          aria-label="Jump"
+          aria-label="Jump / Ascend"
         >
           <ArrowUp className="w-5 h-5 mr-1" />
-          <span className="text-xs font-semibold uppercase tracking-wider">Jump</span>
+          <span className="text-[11px] font-semibold uppercase tracking-wider">Jump</span>
         </button>
       </div>
     </div>

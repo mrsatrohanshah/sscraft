@@ -41,8 +41,8 @@ export const WorldsModal: React.FC<WorldsModalProps> = ({
   const [editingName, setEditingName] = useState('');
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 p-4">
-      <div className="w-full max-w-4xl max-h-[86vh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 safe-pad-modal">
+      <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
             <Globe className="w-4 h-4 text-emerald-400" />
@@ -271,8 +271,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 p-4">
-      <div className="w-full max-w-3xl max-h-[85vh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/82 safe-pad-modal">
+      <div className="w-full max-w-3xl max-h-[92dvh] flex flex-col bg-[#11161c] border border-white/12 rounded-xl overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
             <Users className="w-4 h-4 text-emerald-400" />

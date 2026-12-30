@@ -244,6 +244,11 @@ export class VoxelGameEngine {
   private mouseLeftDown = false;
   private touchMove = { x: 0, y: 0 };
   private touchLook = { dx: 0, dy: 0 };
+  private touchJumpHeld = false;
+  private lastTouchJumpTap = 0;
+  private lastTouchTs = 0;
+  private isTouchDevice = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   // Raycast & Mining
   private selectorBox: THREE.LineSegments;
@@ -276,7 +281,13 @@ export class VoxelGameEngine {
     this.cb = cb;
     this.isSoftwareGl = detectSoftwareGl();
 
-    // WebGL2 Renderer with software-WebGL protection
+    this.isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        navigator.maxTouchPoints > 0 ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+
+    // WebGL2 Renderer with software-WebGL & mobile GPU protection
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && settings.antiAliasing,
       powerPreference: 'high-performance',
@@ -284,10 +295,15 @@ export class VoxelGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = settings.exposure;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && settings.shadowQuality !== 'off';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    const initW = container.clientWidth || window.innerWidth;
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    this.renderer.setSize(initW, initH);
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -295,8 +311,8 @@ export class VoxelGameEngine {
     this.scene.fog = new THREE.FogExp2('#9bc4e6', 0.012);
 
     this.camera = new THREE.PerspectiveCamera(
-      settings.fov,
-      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
+      this.computeAdaptiveFov(settings.fov, initW / initH),
+      initW / initH,
       0.1,
       280,
     );
@@ -1202,11 +1218,25 @@ export class VoxelGameEngine {
     this.touchLook.dy += dy;
   }
 
+  setTouchJump(held: boolean) {
+    if (held && !this.touchJumpHeld) {
+      this.triggerJump();
+    }
+    this.touchJumpHeld = held;
+  }
+
   triggerJump() {
+    const now = performance.now();
+    if ((this.mode === 'creative' || this.mode === 'spectator') && now - this.lastTouchJumpTap < 280) {
+      this.vitals.flying = !this.vitals.flying;
+      this.showSubtitle(this.vitals.flying ? 'Flight enabled' : 'Flight disabled');
+    }
+    this.lastTouchJumpTap = now;
     this.jumpBufferTimer = 0.14;
   }
 
   triggerPrimaryAction() {
+    this.lastTouchTs = performance.now();
     this.swingProgress = 1.0;
     if (this.tryHitMob()) return;
     if (this.targetBlock && this.mode === 'creative') {
@@ -1215,10 +1245,31 @@ export class VoxelGameEngine {
   }
 
   triggerSecondaryAction() {
+    this.lastTouchTs = performance.now();
     this.handleRightClick();
   }
 
+  handleResize() {
+    this.onResize();
+  }
+
+  private getTargetPixelRatio(): number {
+    if (this.isSoftwareGl) return 1;
+    const dpr = window.devicePixelRatio || 1;
+    return this.isTouchDevice ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+  }
+
+  // Adaptive Hor+ FOV so portrait phones don't suffer narrow tunnel vision
+  private computeAdaptiveFov(baseFov: number, aspect: number): number {
+    if (aspect >= 1 || aspect <= 0) return baseFov;
+    const rad = (baseFov * Math.PI) / 180;
+    const targetHalfTan = Math.tan(rad / 2) * Math.min(1.45, Math.pow(1 / aspect, 0.48));
+    const adjusted = (2 * Math.atan(targetHalfTan) * 180) / Math.PI;
+    return Math.max(baseFov, Math.min(112, adjusted));
+  }
+
   requestPointerLock() {
+    if (this.isTouchDevice || this.settings.mobileControls) return;
     try {
       if (!this.isTitleMode && !this.isPaused && document.pointerLockElement !== this.renderer.domElement) {
         this.renderer.domElement.requestPointerLock?.();
@@ -2252,12 +2303,13 @@ export class VoxelGameEngine {
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
     const jumpBoost = this.activeEffects.some((e) => e.id === 'jump_boost') ? 1.32 : 1.0;
+    const jumpHeld = this.keys.has(kb.jump) || this.touchJumpHeld;
     if (this.vitals.flying) {
-      const up = (this.keys.has(kb.jump) ? 1 : 0) - (this.vitals.sneaking ? 1 : 0);
+      const up = (jumpHeld ? 1 : 0) - (this.vitals.sneaking ? 1 : 0);
       this.vy = THREE.MathUtils.damp(this.vy, up * 9.5, 10, dt);
     } else if (this.vitals.inWater) {
       this.vy -= 5.2 * dt;
-      if (this.keys.has(kb.jump)) this.vy = Math.min(4.8, this.vy + 18 * dt);
+      if (jumpHeld) this.vy = Math.min(4.8, this.vy + 18 * dt);
       this.vy *= 0.92;
     } else {
       this.vy -= 26.0 * dt;
@@ -2421,8 +2473,9 @@ export class VoxelGameEngine {
     const lookY = Math.sin(this.vitals.pitch);
     const lookZ = Math.cos(this.vitals.yaw) * cp;
 
-    // Sprint FOV kick
-    const targetFov = this.settings.fov + (this.vitals.sprinting ? 8 : 0);
+    // Adaptive portrait FOV + Sprint FOV kick
+    const baseAdaptive = this.computeAdaptiveFov(this.settings.fov, this.camera.aspect);
+    const targetFov = Math.min(116, baseAdaptive + (this.vitals.sprinting ? 8 : 0));
     if (Math.abs(this.camera.fov - targetFov) > 0.2) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
       this.camera.updateProjectionMatrix();
@@ -2655,10 +2708,13 @@ export class VoxelGameEngine {
   }
 
   private onResize = () => {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
+    const w = this.container.clientWidth || window.visualViewport?.width || window.innerWidth;
+    const h = Math.max(1, this.container.clientHeight || window.visualViewport?.height || window.innerHeight);
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    this.camera.fov = this.computeAdaptiveFov(this.settings.fov, aspect);
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(w, h);
     this.composer?.setSize(w, h);
     this.bloomPass?.setSize(w, h);
@@ -2739,6 +2795,8 @@ export class VoxelGameEngine {
 
   private onMouseDown = (e: MouseEvent) => {
     if (this.isTitleMode || this.isPaused) return;
+    // Ignore synthetic mouse events fired after touch input or when touch HUD is active
+    if (this.settings.mobileControls || performance.now() - this.lastTouchTs < 450) return;
     soundEngine.unlock();
     if (!this.pointerLocked) {
       this.requestPointerLock();
@@ -2772,6 +2830,22 @@ export class VoxelGameEngine {
   private onWindowBlur = () => {
     this.keys.clear();
     this.mouseLeftDown = false;
+    this.touchJumpHeld = false;
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    this.miningElapsed = 0;
+    this.crackBox.visible = false;
+  };
+
+  private onOrientationChange = () => {
+    this.onWindowBlur();
+    // Mobile browsers update layout dimensions slightly after orientationchange fires
+    setTimeout(this.onResize, 60);
+    setTimeout(this.onResize, 240);
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) this.onWindowBlur();
   };
 
   private onContextLost = (e: Event) => {
@@ -2780,6 +2854,10 @@ export class VoxelGameEngine {
 
   private bindEvents() {
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.addEventListener('resize', this.onResize);
+    document.addEventListener('fullscreenchange', this.onOrientationChange);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousemove', this.onMouseMove);
@@ -2790,13 +2868,23 @@ export class VoxelGameEngine {
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    }
   }
 
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
+    document.removeEventListener('fullscreenchange', this.onOrientationChange);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);

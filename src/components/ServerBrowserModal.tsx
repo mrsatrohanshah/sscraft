@@ -289,8 +289,8 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
   const selectedProbe = selectedServer ? raknetProbes[selectedServer.id] : undefined;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/84 p-3 sm:p-5">
-      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col bg-[#10161c] border border-white/14 rounded-2xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080b]/84 safe-pad-modal">
+      <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col bg-[#10161c] border border-white/14 rounded-2xl overflow-hidden shadow-2xl">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
           <div className="flex items-center gap-2.5">
