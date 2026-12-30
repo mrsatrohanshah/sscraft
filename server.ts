@@ -112,9 +112,11 @@ function getOrCreateRoom(roomId: string, name?: string, seed?: number): RoomStat
   return room;
 }
 
-// Seed default rooms
+// Seed default instant-play multiplayer rooms
 getOrCreateRoom('global-hub', 'Aether Valley Survival', 20260719);
+getOrCreateRoom('neon-smp', 'Neon Frontier SMP', 77889911);
 getOrCreateRoom('creative-lab', 'Skyline Builders (Creative)', 44019283);
+getOrCreateRoom('boss-arena', 'Void Citadel Arena', 90124455);
 
 // Advance server world clock gently every 250ms
 setInterval(() => {

@@ -1,7 +1,7 @@
 {
-  "name": "Aethercraft",
-  "short_name": "Aethercraft",
-  "description": "Next-generation cross-platform voxel sandbox world for mobile and PC.",
+  "name": "SS Craft",
+  "short_name": "SS Craft",
+  "description": "Realistic cross-platform PBR voxel sandbox world for mobile and PC.",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "any",

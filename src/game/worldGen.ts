@@ -293,9 +293,10 @@ export class WorldGenerator {
         set(x, by + 5, z, BLOCK_ID.BRICKS);
       }
     }
-    // Windows, Door, Lantern, Interior crafting stations & chest
+    // Windows, Full 2-Block Door, Lantern, Interior crafting stations, bed & chest
     set(bx + 2, by + 1, bz + 5, BLOCK_ID.DOOR);
-    set(bx + 2, by + 2, bz + 5, BLOCK_ID.AIR);
+    set(bx + 2, by + 2, bz + 5, BLOCK_ID.DOOR_TOP);
+    set(bx + 2, by + 1, bz + 6, BLOCK_ID.OAK_STAIRS);
     set(bx, by + 2, bz + 2, BLOCK_ID.GLASS);
     set(bx + 5, by + 2, bz + 2, BLOCK_ID.GLASS);
     set(bx + 2, by + 2, bz, BLOCK_ID.GLASS);
@@ -305,13 +306,18 @@ export class WorldGenerator {
     set(bx + 2, by + 1, bz + 1, BLOCK_ID.FURNACE);
     set(bx + 3, by + 1, bz + 1, BLOCK_ID.CHEST);
     set(bx + 4, by + 1, bz + 1, BLOCK_ID.ENCHANTING_TABLE);
+    set(bx + 1, by + 1, bz + 3, BLOCK_ID.BED);
     set(bx + 4, by + 1, bz + 4, BLOCK_ID.BOOKSHELF);
     set(bx + 3, by + 3, bz + 3, BLOCK_ID.LANTERN);
 
-    // Outdoor redstone lamp + lever demo on porch!
+    // Porch fence, trapdoor planter accent, redstone lamp + lever demo
+    set(bx, by + 1, bz + 6, BLOCK_ID.OAK_FENCE);
+    set(bx + 1, by + 1, bz + 6, BLOCK_ID.OAK_FENCE);
     set(bx + 4, by + 1, bz + 6, BLOCK_ID.REDSTONE_LAMP);
     set(bx + 3, by + 1, bz + 6, BLOCK_ID.LEVER);
     set(bx + 1, by + 2, bz + 6, BLOCK_ID.TORCH);
+    set(bx + 5, by + 1, bz + 6, BLOCK_ID.OAK_SIGN);
+    set(bx + 5, by + 2, bz + 5, BLOCK_ID.OAK_TRAPDOOR);
   }
 
   private placeDesertOrStoneOutpost(set: (x: number, y: number, z: number, id: number) => void, heights: Int16Array) {

@@ -27,15 +27,15 @@ export function subscribeAtlasUpdate(cb: () => void): () => void {
 export function getAtlasPreviewCanvas(): { canvas: HTMLCanvasElement; tileSize: number; gridSize: number } | null {
   if (typeof document === 'undefined') return null;
   if (!cachedAtlasCanvas) {
-    // Lazily populate an albedo-only preview canvas before the 3D engine boots (e.g. menu/modal)
+    // Lazily populate a crisp preview canvas before the 3D engine boots (e.g. menu/modal)
     const c = document.createElement('canvas');
-    c.width = 16 * GRID;
-    c.height = 16 * GRID;
+    c.width = 32 * GRID;
+    c.height = 32 * GRID;
     const ctx = c.getContext('2d');
     if (ctx) {
-      paintProceduralAtlasData(c, ctx, null, null, null, null, 16);
+      paintProceduralAtlasData(c, ctx, null, null, null, null, 32);
       cachedAtlasCanvas = c;
-      cachedTileSize = 16;
+      cachedTileSize = 32;
     }
   }
   return cachedAtlasCanvas
@@ -972,6 +972,51 @@ function paintProceduralAtlasData(
     },
   );
 
+  // Realistic Two-Half Oak Door (bottom solid recessed panels + brass handle, top window panes)
+  paintPlanks(TILE_INDEX.DOOR_BOTTOM, '#9e6f3d', '#7f542a', '#422813', 201);
+  fillGrid(TILE_INDEX.DOOR_BOTTOM, 3, 2, 10, 5, '#5b391c', 92, 222);
+  fillGrid(TILE_INDEX.DOOR_BOTTOM, 4, 3, 8, 3, '#8b5e32', 148, 200);
+  fillGrid(TILE_INDEX.DOOR_BOTTOM, 3, 9, 10, 5, '#5b391c', 92, 222);
+  fillGrid(TILE_INDEX.DOOR_BOTTOM, 4, 10, 8, 3, '#8b5e32', 148, 200);
+  fillGrid(TILE_INDEX.DOOR_BOTTOM, 12, 1, 2, 2, '#f5cc45', 235, 38, 240);
+
+  paintPlanks(TILE_INDEX.DOOR_TOP, '#9e6f3d', '#7f542a', '#422813', 202);
+  fillGrid(TILE_INDEX.DOOR_TOP, 2, 2, 12, 10, '#4a2d15', 86, 225);
+  fillGrid(TILE_INDEX.DOOR_TOP, 3, 3, 4, 4, '#9fd8ee', 110, 28, 35);
+  fillGrid(TILE_INDEX.DOOR_TOP, 9, 3, 4, 4, '#9fd8ee', 110, 28, 35);
+  fillGrid(TILE_INDEX.DOOR_TOP, 3, 8, 4, 3, '#8ccce6', 110, 28, 35);
+  fillGrid(TILE_INDEX.DOOR_TOP, 9, 8, 4, 3, '#8ccce6', 110, 28, 35);
+  fillGrid(TILE_INDEX.DOOR_TOP, 12, 13, 2, 2, '#f5cc45', 235, 38, 240);
+
+  // Oak Trapdoor with cross-framed planks and wrought-iron hinges
+  paintPlanks(TILE_INDEX.TRAPDOOR, '#a27442', '#82572e', '#402612', 203);
+  fillGrid(TILE_INDEX.TRAPDOOR, 3, 3, 4, 4, '#4b2f16', 70, 230);
+  fillGrid(TILE_INDEX.TRAPDOOR, 9, 3, 4, 4, '#4b2f16', 70, 230);
+  fillGrid(TILE_INDEX.TRAPDOOR, 3, 9, 4, 4, '#4b2f16', 70, 230);
+  fillGrid(TILE_INDEX.TRAPDOOR, 9, 9, 4, 4, '#4b2f16', 70, 230);
+  fillGrid(TILE_INDEX.TRAPDOOR, 0, 2, 2, 3, '#3b414a', 205, 88, 220);
+  fillGrid(TILE_INDEX.TRAPDOOR, 0, 11, 2, 3, '#3b414a', 205, 88, 220);
+  fillGrid(TILE_INDEX.TRAPDOOR, 12, 7, 2, 2, '#d8b44c', 225, 45, 225);
+
+  // Red Bed Quilt (woven wool texture) & White Pillow
+  paintNoise(TILE_INDEX.BED_TOP, '#c93333', 18, 155, 228, 204, Math.max(1, Math.floor(unit)));
+  fillGrid(TILE_INDEX.BED_TOP, 0, 0, 16, 1, '#9e2020', 135, 235);
+  fillGrid(TILE_INDEX.BED_TOP, 0, 15, 16, 1, '#9e2020', 135, 235);
+  fillGrid(TILE_INDEX.BED_TOP, 0, 0, 1, 16, '#ad2626', 142, 232);
+  fillGrid(TILE_INDEX.BED_TOP, 15, 0, 1, 16, '#ad2626', 142, 232);
+  paintNoise(TILE_INDEX.BED_PILLOW, '#f0f3f7', 10, 185, 215, 205, Math.max(1, Math.floor(unit)));
+  fillGrid(TILE_INDEX.BED_PILLOW, 0, 13, 16, 3, '#c8d0dc', 150, 225);
+
+  // Rail Track (wooden sleepers + steel rails)
+  for (let y = 0; y < tileSize; y++) {
+    for (let x = 0; x < tileSize; x++) setPx(TILE_INDEX.RAIL_TRACK, x, y, 0, 0, 0, 0, 128, 200);
+  }
+  fillGrid(TILE_INDEX.RAIL_TRACK, 2, 2, 12, 2, '#6b4926', 135, 220);
+  fillGrid(TILE_INDEX.RAIL_TRACK, 2, 7, 12, 2, '#6b4926', 135, 220);
+  fillGrid(TILE_INDEX.RAIL_TRACK, 2, 12, 12, 2, '#6b4926', 135, 220);
+  fillGrid(TILE_INDEX.RAIL_TRACK, 3, 0, 2, 16, '#cfd6de', 225, 42, 235);
+  fillGrid(TILE_INDEX.RAIL_TRACK, 11, 0, 2, 16, '#cfd6de', 225, 42, 235);
+
   // Custom pack placeholder slots
   for (let t = TILE_INDEX.CUSTOM_BASE; t < 256; t++) {
     paintNoise(t, '#5a9486', 26, 190, 25, t, Math.max(1, Math.floor(unit)));
@@ -984,7 +1029,7 @@ function paintProceduralAtlasData(
   if (eCtx && eImg) eCtx.putImageData(eImg, 0, 0);
 }
 
-export function generatePBRAtlas(tileSize: 16 | 32 | 64 = 32, maxAnisotropy = 8): PBRAtlasSet {
+export function generatePBRAtlas(tileSize: 16 | 32 | 64 = 64, maxAnisotropy = 8): PBRAtlasSet {
   const size = tileSize * GRID;
   const makeCanvas = () => {
     const c = document.createElement('canvas');
@@ -1022,7 +1067,7 @@ export function generatePBRAtlas(tileSize: 16 | 32 | 64 = 32, maxAnisotropy = 8)
     const cy3 = (y + size) % size;
     return hImg.data[(cy3 * size + cx3) * 4] / 255;
   };
-  const strength = 2.8;
+  const strength = 4.2;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx = (sampleH(x + 1, y) - sampleH(x - 1, y)) * strength;

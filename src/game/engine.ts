@@ -10,6 +10,7 @@ import { buildChunkMeshes } from './mesher';
 import { RedstoneEngine, RedstoneWorldAccess } from './redstone';
 import { BLOCK_ID, registry } from './registry';
 import { generatePBRAtlas, PBRAtlasSet } from './textures';
+import { buildFuturisticArm, buildHeldItemModel, disposeViewmodelChildren } from './viewmodel';
 import {
   ActiveEffect,
   BossInfo,
@@ -149,6 +150,8 @@ export class VoxelGameEngine {
     uNight: { value: number };
   };
   private cloudsGroup: THREE.Group;
+  private orbitalGroup: THREE.Group;
+  private horizonBeacons: THREE.Group;
   private stars: THREE.Points;
   private weatherPoints: THREE.Points;
   private weatherPositions: Float32Array;
@@ -192,7 +195,12 @@ export class VoxelGameEngine {
 
   private playerMesh: ArticulatedCharacter;
   private firstPersonArm: THREE.Group;
-  private firstPersonItemMesh: THREE.Mesh;
+  private fpArmModel: THREE.Group;
+  private firstPersonItemGroup: THREE.Group;
+  private heldItemKey = '__init__';
+  private equipProgress = 1;
+  private fpShirtHex = '#1e2f3d';
+  private fpSkinHex = '#e0ac84';
   private remoteMeshes = new Map<string, { char: ArticulatedCharacter; target: RemotePlayer }>();
 
   private vitals: PlayerVitals = {
@@ -313,7 +321,7 @@ export class VoxelGameEngine {
     this.camera = new THREE.PerspectiveCamera(
       this.computeAdaptiveFov(settings.fov, initW / initH),
       initW / initH,
-      0.1,
+      0.05,
       280,
     );
 
@@ -488,6 +496,66 @@ export class VoxelGameEngine {
     }
     this.scene.add(this.cloudsGroup);
 
+    // Futuristic Holographic Orbital Sky Rings & Horizon Energy Beacons
+    this.orbitalGroup = new THREE.Group();
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(148, 0.85, 8, 96), innerRingMat);
+    innerRing.rotation.x = Math.PI * 0.44;
+    innerRing.rotation.y = 0.22;
+    this.orbitalGroup.add(innerRing);
+
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(176, 0.55, 8, 96), outerRingMat);
+    outerRing.rotation.x = Math.PI * 0.56;
+    outerRing.rotation.y = -0.35;
+    this.orbitalGroup.add(outerRing);
+
+    // Subtle floating orbital node diamonds
+    const nodeGeo = new THREE.OctahedronGeometry(2.2, 0);
+    const nodeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const node = new THREE.Mesh(nodeGeo, nodeMat);
+      node.position.set(Math.cos(a) * 148, Math.sin(a) * 26, Math.sin(a) * 148);
+      this.orbitalGroup.add(node);
+    }
+    this.orbitalGroup.position.set(8, 122, 8);
+    this.scene.add(this.orbitalGroup);
+
+    // Distant translucent horizon energy pillars
+    this.horizonBeacons = new THREE.Group();
+    const beaconGeo = new THREE.CylinderGeometry(0.45, 0.7, 130, 6, 1, true);
+    const beaconCols = [0x38bdf8, 0x34d399, 0xa78bfa, 0x22d3ee];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.65;
+      const bMat = new THREE.MeshBasicMaterial({
+        color: beaconCols[i],
+        transparent: true,
+        opacity: 0.11,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const pillar = new THREE.Mesh(beaconGeo, bMat);
+      pillar.position.set(Math.cos(a) * 135, 60, Math.sin(a) * 135);
+      this.horizonBeacons.add(pillar);
+    }
+    this.scene.add(this.horizonBeacons);
+
     // Dynamic Weather Particle Field (rain / snow / dust)
     const wpCount = 900;
     this.weatherPositions = new Float32Array(wpCount * 3);
@@ -502,14 +570,17 @@ export class VoxelGameEngine {
     this.weatherPoints = new THREE.Points(wpGeo, this.weatherMat);
     this.scene.add(this.weatherPoints);
 
-    // Raycast Selector & Crack Progress Overlay
-    const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012));
-    this.selectorBox = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+    // Raycast Selector (futuristic holographic cyan) & Crack Progress Overlay
+    const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.016, 1.016, 1.016));
+    this.selectorBox = new THREE.LineSegments(
+      edgeGeo,
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 }),
+    );
     this.selectorBox.visible = false;
     this.scene.add(this.selectorBox);
 
     this.crackBox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.016, 1.016, 1.016),
+      new THREE.BoxGeometry(1.02, 1.02, 1.02),
       new THREE.MeshBasicMaterial({ color: 0x0b0e11, wireframe: false, transparent: true, opacity: 0.0, depthWrite: false }),
     );
     this.crackBox.visible = false;
@@ -520,21 +591,16 @@ export class VoxelGameEngine {
     this.playerMesh.group.visible = false;
     this.scene.add(this.playerMesh.group);
 
-    // First-person held arm & block/tool viewmodel attached to camera
+    // First-person futuristic cyber arm & PBR 3D held block/tool viewmodel
     this.firstPersonArm = new THREE.Group();
-    const fpSleeve = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.42, 0.16),
-      new THREE.MeshStandardMaterial({ color: '#2f9e66', roughness: 0.78 }),
-    );
-    fpSleeve.position.set(0.42, -0.34, -0.58);
-    fpSleeve.rotation.set(0.55, -0.25, 0.22);
-    this.firstPersonItemMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.24, 0.24),
-      new THREE.MeshStandardMaterial({ color: '#d7dce0', roughness: 0.35, metalness: 0.45 }),
-    );
-    this.firstPersonItemMesh.position.set(0.4, -0.24, -0.78);
-    this.firstPersonItemMesh.rotation.set(0.2, 0.5, 0);
-    this.firstPersonArm.add(fpSleeve, this.firstPersonItemMesh);
+    this.fpArmModel = buildFuturisticArm(this.fpShirtHex, this.fpSkinHex);
+    this.fpArmModel.position.set(0.06, -0.18, 0.08);
+    this.fpArmModel.rotation.set(0.68, -0.32, 0.28);
+
+    this.firstPersonItemGroup = new THREE.Group();
+    this.firstPersonItemGroup.position.set(-0.04, 0.05, -0.06);
+
+    this.firstPersonArm.add(this.fpArmModel, this.firstPersonItemGroup);
     this.camera.add(this.firstPersonArm);
     this.scene.add(this.camera);
 
@@ -634,7 +700,6 @@ export class VoxelGameEngine {
   enterPlayMode() {
     this.isTitleMode = false;
     this.isPaused = false;
-    this.requestPointerLock();
   }
 
   setPaused(paused: boolean) {
@@ -972,8 +1037,11 @@ export class VoxelGameEngine {
     this.playerMesh = createCharacterModel(shirtHex, skinHex, pantsHex);
     this.playerMesh.group.visible = vis;
     this.scene.add(this.playerMesh.group);
-    const sleeve = this.firstPersonArm.children[0] as THREE.Mesh;
-    (sleeve.material as THREE.MeshStandardMaterial).color.set(shirtHex);
+    this.fpShirtHex = shirtHex;
+    this.fpSkinHex = skinHex;
+    disposeViewmodelChildren(this.fpArmModel);
+    const nextArm = buildFuturisticArm(shirtHex, skinHex);
+    this.fpArmModel.add(...nextArm.children);
   }
 
   applySettings(next: GameSettings) {
@@ -1003,6 +1071,7 @@ export class VoxelGameEngine {
       this.cutoutMat.needsUpdate = true;
       this.waterMat.map = this.atlas.albedo;
       this.waterMat.needsUpdate = true;
+      this.heldItemKey = '__dirty__';
     }
     if (needRebuild) {
       for (const k of this.chunks.keys()) this.dirtyChunks.add(k);
@@ -1028,6 +1097,7 @@ export class VoxelGameEngine {
       this.solidMat.needsUpdate = true;
       this.cutoutMat.needsUpdate = true;
       this.waterMat.needsUpdate = true;
+      this.heldItemKey = '__dirty__';
     }
     this.applyRenderModeVisuals(mode);
     const labels: Record<RenderMode, string> = {
@@ -1056,21 +1126,21 @@ export class VoxelGameEngine {
       this.bounceLight.intensity = 0.08;
       if (this.bloomPass) this.bloomPass.strength = 0.0;
     } else if (mode === 'realistic') {
-      // Balanced PBR textures, crisp shadows, specular water & metallic reflections
-      this.solidMat.normalScale.set(0.95, 0.95);
-      this.solidMat.roughness = 0.9;
-      this.solidMat.metalness = 0.9;
-      this.solidMat.envMapIntensity = 1.0;
-      this.solidMat.emissiveIntensity = 1.15;
-      this.cutoutMat.normalScale.set(0.6, 0.6);
-      this.cutoutMat.envMapIntensity = 0.8;
-      this.waterMat.roughness = 0.07;
+      // High-detail Realistic PBR textures, crisp relief shadows, specular water & metallic reflections
+      this.solidMat.normalScale.set(1.2, 1.2);
+      this.solidMat.roughness = 0.88;
+      this.solidMat.metalness = 0.92;
+      this.solidMat.envMapIntensity = 1.18;
+      this.solidMat.emissiveIntensity = 1.35;
+      this.cutoutMat.normalScale.set(0.75, 0.75);
+      this.cutoutMat.envMapIntensity = 0.95;
+      this.waterMat.roughness = 0.05;
       this.waterMat.clearcoat = 1.0;
-      this.waterMat.envMapIntensity = 1.25;
-      this.waterMat.opacity = 0.72;
-      this.renderer.toneMappingExposure = 1.1;
-      this.bounceLight.intensity = 0.34;
-      if (this.bloomPass) this.bloomPass.strength = 0.14;
+      this.waterMat.envMapIntensity = 1.5;
+      this.waterMat.opacity = 0.74;
+      this.renderer.toneMappingExposure = 1.12;
+      this.bounceLight.intensity = 0.42;
+      if (this.bloomPass) this.bloomPass.strength = 0.18;
     } else {
       // Path Tracing / Cinematic: ultra PBR relief, multi-bounce GI fill, strong IBL reflections & bloom
       this.solidMat.normalScale.set(1.5, 1.5);
@@ -1270,9 +1340,20 @@ export class VoxelGameEngine {
 
   requestPointerLock() {
     if (this.isTouchDevice || this.settings.mobileControls) return;
+    if (this.isTitleMode || this.isPaused) return;
+    if (document.visibilityState !== 'visible') return;
+    if (document.pointerLockElement === this.renderer.domElement) return;
+    // Skip when browser has no active user gesture (prevents SecurityError logs after async flows or fullscreen transitions)
+    const navWithActivation = navigator as Navigator & { userActivation?: { isActive: boolean } };
+    if (navWithActivation.userActivation && !navWithActivation.userActivation.isActive) return;
     try {
-      if (!this.isTitleMode && !this.isPaused && document.pointerLockElement !== this.renderer.domElement) {
-        this.renderer.domElement.requestPointerLock?.();
+      const req = this.renderer.domElement.requestPointerLock;
+      if (typeof req !== 'function') return;
+      const result = req.call(this.renderer.domElement) as unknown;
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        (result as Promise<void>).catch(() => {
+          // Pointer Lock may be denied in iframes, during fullscreen transitions, or without a gesture.
+        });
       }
     } catch {
       // ignore in restricted iframes
@@ -1486,6 +1567,18 @@ export class VoxelGameEngine {
     if (def.hardness > 1000 && this.mode !== 'creative') return;
 
     this.setBlock(x, y, z, BLOCK_ID.AIR, true);
+    // Cleanly remove partner half when breaking a 2-block-tall door
+    if (id === BLOCK_ID.DOOR || id === BLOCK_ID.DOOR_OPEN) {
+      const above = this.getBlock(x, y + 1, z);
+      if (above === BLOCK_ID.DOOR_TOP || above === BLOCK_ID.DOOR_TOP_OPEN) {
+        this.setBlock(x, y + 1, z, BLOCK_ID.AIR, true);
+      }
+    } else if (id === BLOCK_ID.DOOR_TOP || id === BLOCK_ID.DOOR_TOP_OPEN) {
+      const below = this.getBlock(x, y - 1, z);
+      if (below === BLOCK_ID.DOOR || below === BLOCK_ID.DOOR_OPEN) {
+        this.setBlock(x, y - 1, z, BLOCK_ID.AIR, true);
+      }
+    }
     soundEngine.playBlockBreak(def.sound);
     this.spawnBreakParticles(x + 0.5, y + 0.5, z + 0.5, def.color, 14);
     this.shakeIntensity = Math.min(0.18, this.shakeIntensity + 0.06);
@@ -1643,9 +1736,13 @@ export class VoxelGameEngine {
     // Interactive blocks
     if (def.interactive && !this.vitals.sneaking) {
       if (def.interactive === 'lever') {
-        const on = this.redstone.toggleLever(x, y, z, this.getRedstoneAccess());
+        const turningOn = id === BLOCK_ID.LEVER;
+        this.setBlock(x, y, z, turningOn ? BLOCK_ID.LEVER_ON : BLOCK_ID.LEVER, true);
+        this.redstone.recomputeAround(x, y, z, this.getRedstoneAccess());
+        soundEngine.playLever(turningOn);
         this.cb.onAchievement?.('redstone_eng');
-        this.showSubtitle(`Lever ${on ? 'ON' : 'OFF'}`);
+        this.swingProgress = 0.6;
+        this.showSubtitle(`Lever ${turningOn ? 'ON' : 'OFF'}`);
         return;
       }
       if (def.interactive === 'button') {
@@ -1675,9 +1772,30 @@ export class VoxelGameEngine {
         this.setDimension(this.vitals.dimension === 'end' ? 'overworld' : 'end');
         return;
       }
-      if (def.interactive === 'door' || def.interactive === 'trapdoor') {
-        soundEngine.playClick();
-        this.setBlock(x, y, z, BLOCK_ID.AIR, true);
+      if (def.interactive === 'door') {
+        const isBottom = id === BLOCK_ID.DOOR || id === BLOCK_ID.DOOR_OPEN;
+        const baseY = isBottom ? y : y - 1;
+        const botId = this.getBlock(x, baseY, z);
+        const topId = this.getBlock(x, baseY + 1, z);
+        const isOpen = botId === BLOCK_ID.DOOR_OPEN || topId === BLOCK_ID.DOOR_TOP_OPEN;
+        const nextOpen = !isOpen;
+        this.setBlock(x, baseY, z, nextOpen ? BLOCK_ID.DOOR_OPEN : BLOCK_ID.DOOR, true);
+        if (topId === BLOCK_ID.DOOR_TOP || topId === BLOCK_ID.DOOR_TOP_OPEN || nextOpen) {
+          if (topId === BLOCK_ID.DOOR_TOP || topId === BLOCK_ID.DOOR_TOP_OPEN || topId === BLOCK_ID.AIR) {
+            this.setBlock(x, baseY + 1, z, nextOpen ? BLOCK_ID.DOOR_TOP_OPEN : BLOCK_ID.DOOR_TOP, true);
+          }
+        }
+        soundEngine.playDoor(nextOpen);
+        this.swingProgress = 0.65;
+        this.showSubtitle(nextOpen ? 'Door Opened' : 'Door Closed');
+        return;
+      }
+      if (def.interactive === 'trapdoor') {
+        const nextOpen = id === BLOCK_ID.OAK_TRAPDOOR;
+        this.setBlock(x, y, z, nextOpen ? BLOCK_ID.OAK_TRAPDOOR_OPEN : BLOCK_ID.OAK_TRAPDOOR, true);
+        soundEngine.playTrapdoor(nextOpen);
+        this.swingProgress = 0.65;
+        this.showSubtitle(nextOpen ? 'Trapdoor Opened' : 'Trapdoor Closed');
         return;
       }
       if (def.interactive === 'tnt') {
@@ -1707,7 +1825,18 @@ export class VoxelGameEngine {
     const existing = this.getBlock(px, py, pz);
     if (existing !== BLOCK_ID.AIR && !registry.getBlock(existing).replaceable) return;
 
-    this.setBlock(px, py, pz, activeItem.blockId, true);
+    // Auto-place full 2-block-tall door if space above is clear
+    if (activeItem.blockId === BLOCK_ID.DOOR) {
+      const aboveId = this.getBlock(px, py + 1, pz);
+      if (aboveId !== BLOCK_ID.AIR && !registry.getBlock(aboveId).replaceable) {
+        this.showSubtitle('Not enough height for door');
+        return;
+      }
+      this.setBlock(px, py, pz, BLOCK_ID.DOOR, true);
+      this.setBlock(px, py + 1, pz, BLOCK_ID.DOOR_TOP, true);
+    } else {
+      this.setBlock(px, py, pz, activeItem.blockId, true);
+    }
     const placedDef = registry.getBlock(activeItem.blockId);
     soundEngine.playBlockPlace(placedDef.sound);
     this.swingProgress = 0.85;
@@ -1772,8 +1901,16 @@ export class VoxelGameEngine {
 
   private spawnDrop(x: number, y: number, z: number, key: string, count: number) {
     const item = registry.getItem(key);
-    const mat = new THREE.MeshStandardMaterial({ color: item?.color ?? '#d7dce0', roughness: 0.5, metalness: 0.15 });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mat);
+    const block = registry.getBlockByKey(key);
+    const mat = new THREE.MeshStandardMaterial({
+      color: item?.color ?? block?.color ?? '#d7dce0',
+      roughness: block?.roughness ?? 0.48,
+      metalness: block?.metalness ?? 0.18,
+      emissive: block?.emissive ? new THREE.Color(block.color) : new THREE.Color('#000000'),
+      emissiveIntensity: block?.emissive ? 0.55 : 0,
+    });
+    const sz = block && block.shape === 'slab' ? 0.2 : 0.28;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, sz, 0.28), mat);
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     this.scene.add(mesh);
@@ -2204,6 +2341,13 @@ export class VoxelGameEngine {
     (this.stars.material as THREE.PointsMaterial).opacity = (1 - daylight) * 0.9;
     this.skyMesh.position.copy(this.camera.position);
     this.stars.position.copy(this.camera.position);
+    this.orbitalGroup.position.set(this.camera.position.x, 122, this.camera.position.z);
+    this.orbitalGroup.rotation.y = this.elapsedTime * 0.025;
+    this.horizonBeacons.position.set(this.camera.position.x, 0, this.camera.position.z);
+    if (this.selectorBox.visible) {
+      const mat = this.selectorBox.material as THREE.LineBasicMaterial;
+      mat.opacity = 0.72 + Math.sin(this.elapsedTime * 5.2) * 0.24;
+    }
 
     // Weather particles & lightning
     const activeWeather = this.weather !== 'clear' && this.weather !== 'fog' && this.vitals.dimension === 'overworld';
@@ -2490,16 +2634,53 @@ export class VoxelGameEngine {
       this.playerMesh.group.visible = false;
       this.firstPersonArm.visible = true;
 
-      // Held item tint & swing bob
-      const activeKey = this.cb.onGetActiveItemKey();
-      const item = activeKey ? registry.getItem(activeKey) : undefined;
-      this.firstPersonItemMesh.visible = Boolean(item);
-      if (item) {
-        (this.firstPersonItemMesh.material as THREE.MeshStandardMaterial).color.set(item.color);
+      // Dynamic PBR-textured 3D held block/tool & portrait-safe futuristic arm framing
+      const activeKey = this.cb.onGetActiveItemKey() ?? '';
+      if (activeKey !== this.heldItemKey) {
+        this.heldItemKey = activeKey;
+        this.equipProgress = 0;
+        disposeViewmodelChildren(this.firstPersonItemGroup);
+        if (activeKey) {
+          const built = buildHeldItemModel(activeKey, this.atlas);
+          this.firstPersonItemGroup.add(built);
+        }
       }
-      const bob = Math.hypot(this.vx, this.vz) > 0.5 && this.vitals.onGround ? Math.sin(this.walkAnimTime * 9) * 0.025 : 0;
-      this.firstPersonArm.position.set(0, bob - this.swingProgress * 0.08, 0);
-      this.firstPersonArm.rotation.x = -this.swingProgress * 0.65;
+      this.equipProgress = Math.min(1, this.equipProgress + dt * 5.5);
+      const equipDip = (1 - this.equipProgress) * (1 - this.equipProgress) * 0.22;
+
+      const hasItem = Boolean(activeKey);
+      this.firstPersonItemGroup.visible = hasItem;
+      this.fpArmModel.visible = true;
+      this.fpArmModel.position.set(hasItem ? 0.05 : 0.02, hasItem ? -0.21 : -0.14, hasItem ? 0.14 : 0.08);
+      this.fpArmModel.rotation.set(hasItem ? 0.68 : 0.56, hasItem ? -0.32 : -0.24, hasItem ? 0.26 : 0.2);
+
+      const aspect = this.camera.aspect;
+      const isNarrow = aspect < 0.78;
+      const baseX = isNarrow ? 0.2 : aspect < 1.05 ? 0.27 : 0.36;
+      const baseY = isNarrow ? -0.25 : -0.24;
+      const baseZ = isNarrow ? -0.58 : -0.62;
+      const scale = isNarrow ? 0.88 : 1.0;
+
+      const speed = Math.hypot(this.vx, this.vz);
+      const isMoving = speed > 0.5 && this.vitals.onGround;
+      const bobX = isMoving ? Math.cos(this.walkAnimTime * 4.5) * 0.016 : Math.cos(this.elapsedTime * 1.4) * 0.004;
+      const bobY = isMoving ? Math.abs(Math.sin(this.walkAnimTime * 4.5)) * 0.022 : Math.sin(this.elapsedTime * 2.1) * 0.006;
+
+      const swingArc = Math.sin(this.swingProgress * Math.PI);
+      this.firstPersonArm.scale.setScalar(scale);
+      this.firstPersonArm.position.set(
+        baseX + bobX - swingArc * 0.14,
+        baseY + bobY - equipDip - swingArc * 0.06,
+        baseZ - swingArc * 0.12,
+      );
+      this.firstPersonArm.rotation.set(
+        -swingArc * 0.78,
+        swingArc * 0.35,
+        swingArc * 0.22,
+      );
+      if (hasItem) {
+        this.firstPersonItemGroup.rotation.y = Math.sin(this.elapsedTime * 1.1) * 0.05;
+      }
     } else {
       const dist = 4.6;
       const sign = this.settings.perspective === 'third-back' ? -1 : 1;
@@ -2899,6 +3080,8 @@ export class VoxelGameEngine {
     this.clearChunks();
     this.clearMobs();
     this.playerMesh.dispose();
+    disposeViewmodelChildren(this.fpArmModel);
+    disposeViewmodelChildren(this.firstPersonItemGroup);
     this.atlas.dispose();
     this.pmrem.dispose();
     this.solidMat.dispose();

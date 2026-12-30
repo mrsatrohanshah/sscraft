@@ -187,6 +187,34 @@ export function buildChunkMeshes(
     return def.solid && !def.transparent ? 1 : 0;
   };
 
+  const pushBox = (
+    b: GeomBuilder,
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    tTop: number,
+    tSide: number,
+    tBot = tSide,
+    tint = 1.0,
+  ) => {
+    pushQuad(b, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], 0, 1, 0, tTop, 1, 1, 1, 1, tint, tint, tint, 1.0);
+    pushQuad(b, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, tBot, 1, 1, 1, 1, tint, tint, tint, 0.68);
+    pushQuad(b, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], 1, 0, 0, tSide, 1, 1, 1, 1, tint, tint, tint, 0.86);
+    pushQuad(b, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, tSide, 1, 1, 1, 1, tint, tint, tint, 0.8);
+    pushQuad(b, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, tSide, 1, 1, 1, 1, tint, tint, tint, 0.94);
+    pushQuad(b, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1, tSide, 1, 1, 1, 1, tint, tint, tint, 0.76);
+  };
+
+  const connectsTo = (wx: number, wy: number, wz: number): boolean => {
+    const nid = getWorldBlock(wx, wy, wz);
+    if (nid === 0) return false;
+    const nd = registry.getBlock(nid);
+    return (nd.solid && !nd.transparent) || nd.shape === 'fence' || nd.shape === 'wall';
+  };
+
   for (let y = 0; y < CHUNK_HEIGHT; y++) {
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -197,7 +225,7 @@ export function buildChunkMeshes(
 
         const def = registry.getBlock(id);
 
-        // Cross-billboard plants (flowers, tall grass)
+        // Cross-billboard plants (flowers, tall grass, crops)
         if (def.shape === 'cross') {
           const tile = def.tileSide;
           const x0 = lx + 0.15;
@@ -211,40 +239,146 @@ export function buildChunkMeshes(
           continue;
         }
 
-        // Torches & Lanterns & Brewing Stand
-        if (def.shape === 'torch' || def.shape === 'lever') {
-          const w = def.key === 'lantern' ? 0.24 : 0.09;
-          const h = def.key === 'lantern' ? 0.56 : 0.65;
-          const cx0 = lx + 0.5 - w;
-          const cx1 = lx + 0.5 + w;
-          const cz0 = lz + 0.5 - w;
-          const cz1 = lz + 0.5 + w;
-          const t = def.tileSide;
-          pushQuad(solid, [cx0, y, cz1], [cx1, y, cz1], [cx1, y + h, cz1], [cx0, y + h, cz1], 0, 0, 1, t, 1, 1, 1, 1);
-          pushQuad(solid, [cx1, y, cz0], [cx0, y, cz0], [cx0, y + h, cz0], [cx1, y + h, cz0], 0, 0, -1, t, 1, 1, 1, 1);
-          pushQuad(solid, [cx1, y, cz1], [cx1, y, cz0], [cx1, y + h, cz0], [cx1, y + h, cz1], 1, 0, 0, t, 1, 1, 1, 1);
-          pushQuad(solid, [cx0, y, cz0], [cx0, y, cz1], [cx0, y + h, cz1], [cx0, y + h, cz0], -1, 0, 0, t, 1, 1, 1, 1);
-          pushQuad(solid, [cx0, y + h, cz1], [cx1, y + h, cz1], [cx1, y + h, cz0], [cx0, y + h, cz0], 0, 1, 0, t, 1, 1, 1, 1);
+        // Real 2-block-tall hinged Door (closed flush on front edge, open swung 90° against left wall)
+        if (def.shape === 'door') {
+          pushBox(solid, lx, y, lz + 0.82, lx + 1, y + 1, lz + 1.0, def.tileTop, def.tileSide, def.tileBottom);
+          continue;
+        }
+        if (def.shape === 'door_open') {
+          pushBox(solid, lx, y, lz, lx + 0.18, y + 1, lz + 1.0, def.tileTop, def.tileSide, def.tileBottom);
+          continue;
+        }
+
+        // Trapdoor (closed horizontal hatch vs open vertical wall hatch)
+        if (def.shape === 'trapdoor') {
+          pushBox(solid, lx, y, lz, lx + 1, y + 0.18, lz + 1, def.tileTop, def.tileSide, def.tileBottom);
+          continue;
+        }
+        if (def.shape === 'trapdoor_open') {
+          pushBox(solid, lx, y, lz, lx + 1, y + 1, lz + 0.18, def.tileSide, def.tileTop, def.tileSide);
+          continue;
+        }
+
+        // True Minecraft L-shaped Stairs
+        if (def.shape === 'stairs') {
+          pushBox(solid, lx, y, lz, lx + 1, y + 0.5, lz + 1, def.tileTop, def.tileSide, def.tileBottom);
+          pushBox(solid, lx, y + 0.5, lz, lx + 1, y + 1.0, lz + 0.5, def.tileTop, def.tileSide, def.tileBottom);
+          continue;
+        }
+
+        // Auto-connecting Fence Posts & Stone Walls
+        if (def.shape === 'fence' || def.shape === 'wall') {
+          const r = def.shape === 'wall' ? 0.25 : 0.13;
+          pushBox(solid, lx + 0.5 - r, y, lz + 0.5 - r, lx + 0.5 + r, y + 1.0, lz + 0.5 + r, def.tileTop, def.tileSide, def.tileBottom);
+          const railW = def.shape === 'wall' ? 0.18 : 0.06;
+          const lowY = def.shape === 'wall' ? 0.0 : 0.36;
+          const highY = def.shape === 'wall' ? 0.8 : 0.52;
+          if (connectsTo(wx + 1, y, wz)) {
+            pushBox(solid, lx + 0.5, y + lowY, lz + 0.5 - railW, lx + 1, y + highY, lz + 0.5 + railW, def.tileTop, def.tileSide, def.tileBottom);
+            if (def.shape === 'fence') pushBox(solid, lx + 0.5, y + 0.72, lz + 0.5 - railW, lx + 1, y + 0.88, lz + 0.5 + railW, def.tileTop, def.tileSide, def.tileBottom);
+          }
+          if (connectsTo(wx - 1, y, wz)) {
+            pushBox(solid, lx, y + lowY, lz + 0.5 - railW, lx + 0.5, y + highY, lz + 0.5 + railW, def.tileTop, def.tileSide, def.tileBottom);
+            if (def.shape === 'fence') pushBox(solid, lx, y + 0.72, lz + 0.5 - railW, lx + 0.5, y + 0.88, lz + 0.5 + railW, def.tileTop, def.tileSide, def.tileBottom);
+          }
+          if (connectsTo(wx, y, wz + 1)) {
+            pushBox(solid, lx + 0.5 - railW, y + lowY, lz + 0.5, lx + 0.5 + railW, y + highY, lz + 1, def.tileTop, def.tileSide, def.tileBottom);
+            if (def.shape === 'fence') pushBox(solid, lx + 0.5 - railW, y + 0.72, lz + 0.5, lx + 0.5 + railW, y + 0.88, lz + 1, def.tileTop, def.tileSide, def.tileBottom);
+          }
+          if (connectsTo(wx, y, wz - 1)) {
+            pushBox(solid, lx + 0.5 - railW, y + lowY, lz, lx + 0.5 + railW, y + highY, lz + 0.5, def.tileTop, def.tileSide, def.tileBottom);
+            if (def.shape === 'fence') pushBox(solid, lx + 0.5 - railW, y + 0.72, lz, lx + 0.5 + railW, y + 0.88, lz + 0.5, def.tileTop, def.tileSide, def.tileBottom);
+          }
+          continue;
+        }
+
+        // Red Bed with 4 wooden legs, oak frame, red quilt, and white pillow
+        if (def.shape === 'bed') {
+          // 4 wooden legs
+          pushBox(solid, lx + 0.04, y, lz + 0.04, lx + 0.2, y + 0.22, lz + 0.2, 9, 9);
+          pushBox(solid, lx + 0.8, y, lz + 0.04, lx + 0.96, y + 0.22, lz + 0.2, 9, 9);
+          pushBox(solid, lx + 0.04, y, lz + 0.8, lx + 0.2, y + 0.22, lz + 0.96, 9, 9);
+          pushBox(solid, lx + 0.8, y, lz + 0.8, lx + 0.96, y + 0.22, lz + 0.96, 9, 9);
+          // Oak frame base
+          pushBox(solid, lx + 0.02, y + 0.2, lz + 0.02, lx + 0.98, y + 0.36, lz + 0.98, 9, 9);
+          // Red wool mattress quilt (tile 83)
+          pushBox(solid, lx + 0.02, y + 0.36, lz + 0.28, lx + 0.98, y + 0.56, lz + 0.98, 83, 83);
+          // White pillow at head (tile 84)
+          pushBox(solid, lx + 0.04, y + 0.36, lz + 0.04, lx + 0.96, y + 0.62, lz + 0.3, 84, 84);
+          continue;
+        }
+
+        // Signpost & Crimson Banner
+        if (def.shape === 'sign') {
+          pushBox(solid, lx + 0.45, y, lz + 0.45, lx + 0.55, y + 0.58, lz + 0.55, 9, 9);
+          pushBox(solid, lx + 0.08, y + 0.48, lz + 0.43, lx + 0.92, y + 0.92, lz + 0.57, 9, 9);
+          continue;
+        }
+        if (def.shape === 'banner') {
+          pushBox(solid, lx + 0.46, y, lz + 0.46, lx + 0.54, y + 1.0, lz + 0.54, 9, 9);
+          pushBox(solid, lx + 0.18, y + 0.25, lz + 0.41, lx + 0.82, y + 0.96, lz + 0.46, 83, 83);
+          continue;
+        }
+
+        // Rails (wooden crossties + steel/gold/redstone twin rails)
+        if (def.shape === 'rail') {
+          const tRail = def.tileSide;
+          pushBox(solid, lx + 0.12, y, lz + 0.14, lx + 0.88, y + 0.05, lz + 0.26, 9, 9);
+          pushBox(solid, lx + 0.12, y, lz + 0.44, lx + 0.88, y + 0.05, lz + 0.56, 9, 9);
+          pushBox(solid, lx + 0.12, y, lz + 0.74, lx + 0.88, y + 0.05, lz + 0.86, 9, 9);
+          pushBox(solid, lx + 0.18, y + 0.05, lz, lx + 0.28, y + 0.11, lz + 1, tRail, tRail);
+          pushBox(solid, lx + 0.72, y + 0.05, lz, lx + 0.82, y + 0.11, lz + 1, tRail, tRail);
+          continue;
+        }
+
+        // Torches, Lanterns, Brewing Stand, Levers (ON/OFF visibly tilted!)
+        if (def.shape === 'torch') {
+          if (def.key === 'lantern') {
+            pushBox(solid, lx + 0.28, y, lz + 0.28, lx + 0.72, y + 0.08, lz + 0.72, 25, 25, 25, 0.35);
+            pushBox(solid, lx + 0.31, y + 0.08, lz + 0.31, lx + 0.69, y + 0.48, lz + 0.69, def.tileSide, def.tileSide);
+            pushBox(solid, lx + 0.28, y + 0.48, lz + 0.28, lx + 0.72, y + 0.58, lz + 0.72, 25, 25, 25, 0.35);
+            pushBox(solid, lx + 0.44, y + 0.58, lz + 0.44, lx + 0.56, y + 0.78, lz + 0.56, 25, 25, 25, 0.3);
+          } else if (def.key === 'brewing_stand') {
+            pushBox(solid, lx + 0.2, y, lz + 0.2, lx + 0.8, y + 0.12, lz + 0.8, 4, 4);
+            pushBox(solid, lx + 0.44, y + 0.12, lz + 0.44, lx + 0.56, y + 0.85, lz + 0.56, 26, 26);
+          } else {
+            // Crisp glowing torch stick
+            const isRed = def.key === 'redstone_torch';
+            pushBox(solid, lx + 0.43, y, lz + 0.43, lx + 0.57, y + 0.52, lz + 0.57, 9, 9);
+            pushBox(solid, lx + 0.41, y + 0.52, lz + 0.41, lx + 0.59, y + 0.7, lz + 0.59, isRed ? 52 : 29, isRed ? 52 : 29);
+          }
+          continue;
+        }
+        if (def.shape === 'lever' || def.shape === 'lever_on') {
+          const isOn = def.shape === 'lever_on';
+          pushBox(solid, lx + 0.28, y, lz + 0.22, lx + 0.72, y + 0.16, lz + 0.78, 4, 4);
+          if (isOn) {
+            pushBox(solid, lx + 0.44, y + 0.14, lz + 0.24, lx + 0.56, y + 0.56, lz + 0.36, 52, 9);
+          } else {
+            pushBox(solid, lx + 0.44, y + 0.14, lz + 0.62, lx + 0.56, y + 0.56, lz + 0.74, 9, 9);
+          }
           continue;
         }
 
         // Flat redstone wire, button, pressure plate
         if (def.shape === 'flat') {
-          const h = def.key === 'redstone_dust' ? 0.04 : 0.09;
-          const pad = def.key === 'button' ? 0.28 : 0.05;
-          const target = def.key === 'redstone_dust' ? cutout : solid;
-          pushQuad(target, [lx + pad, y + h, lz + 1 - pad], [lx + 1 - pad, y + h, lz + 1 - pad], [lx + 1 - pad, y + h, lz + pad], [lx + pad, y + h, lz + pad], 0, 1, 0, def.tileTop, 1, 1, 1, 1);
+          if (def.key === 'button') {
+            pushBox(solid, lx + 0.31, y, lz + 0.36, lx + 0.69, y + 0.14, lz + 0.64, def.tileTop, def.tileSide);
+          } else if (def.key === 'pressure_plate') {
+            pushBox(solid, lx + 0.08, y, lz + 0.08, lx + 0.92, y + 0.07, lz + 0.92, def.tileTop, def.tileSide);
+          } else {
+            pushQuad(cutout, [lx + 0.05, y + 0.03, lz + 0.95], [lx + 0.95, y + 0.03, lz + 0.95], [lx + 0.95, y + 0.03, lz + 0.05], [lx + 0.05, y + 0.03, lz + 0.05], 0, 1, 0, def.tileTop, 1, 1, 1, 1);
+          }
           continue;
         }
 
-        // Half-slab / stairs / fence simplified crisp voxel shapes
+        // Half-slab / cubes / liquids
         const isSlab = def.shape === 'slab';
-        const isFence = def.shape === 'fence';
-        const minX = isFence ? 0.32 : 0;
-        const maxX = isFence ? 0.68 : 1;
-        const minZ = isFence ? 0.32 : 0;
-        const maxZ = isFence ? 0.68 : 1;
-        const maxY = isSlab ? 0.5 : id === BLOCK_ID.WATER ? 0.88 : 1.0;
+        const minX = 0;
+        const maxX = 1;
+        const minZ = 0;
+        const maxZ = 1;
+        const maxY = isSlab ? 0.5 : id === BLOCK_ID.WATER || id === BLOCK_ID.LAVA ? 0.88 : 1.0;
 
         const target = id === BLOCK_ID.WATER || id === BLOCK_ID.GLASS || id === BLOCK_ID.ICE
           ? water
@@ -257,9 +391,9 @@ export function buildChunkMeshes(
           const nid = getWorldBlock(wx + dx, y + dy, wz + dz);
           const nDef = registry.getBlock(nid);
 
-          if (!isSlab && !isFence) {
-            if (id === BLOCK_ID.WATER) {
-              if (nid === BLOCK_ID.WATER) continue;
+          if (!isSlab) {
+            if (id === BLOCK_ID.WATER || id === BLOCK_ID.LAVA) {
+              if (nid === id) continue;
               if (dy !== 1 && nDef.solid && !nDef.transparent) continue;
             } else if (def.transparent) {
               if (nid === id) continue;

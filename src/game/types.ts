@@ -130,7 +130,7 @@ export interface BlockDef {
   bottomColor?: string;
   roughness: number;
   metalness: number;
-  shape?: 'cube' | 'slab' | 'cross' | 'flat' | 'torch' | 'fence' | 'door' | 'stairs' | 'dust' | 'lever' | 'wall' | 'rail' | 'bed' | 'trapdoor' | 'sign' | 'banner' | 'crop' | 'portal';
+  shape?: 'cube' | 'slab' | 'cross' | 'flat' | 'torch' | 'fence' | 'door' | 'door_open' | 'stairs' | 'dust' | 'lever' | 'lever_on' | 'wall' | 'rail' | 'bed' | 'trapdoor' | 'trapdoor_open' | 'sign' | 'banner' | 'crop' | 'portal';
   redstone?: 'source' | 'wire' | 'repeater' | 'comparator' | 'lamp' | 'piston' | 'sticky_piston' | 'observer' | 'hopper' | 'dispenser' | 'dropper' | 'note_block' | 'target' | 'door' | 'tnt' | 'plate' | 'button' | 'lever' | 'rail' | 'powered_rail' | 'detector_rail';
   interactive?: 'crafting' | 'furnace' | 'blast_furnace' | 'smoker' | 'anvil' | 'enchanting' | 'brewing' | 'smithing' | 'stonecutter' | 'chest' | 'barrel' | 'shulker' | 'dispenser' | 'dropper' | 'note_block' | 'door' | 'trapdoor' | 'lever' | 'button' | 'tnt' | 'bed' | 'sign' | 'portal_nether' | 'portal_end';
   tileTop: number;

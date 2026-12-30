@@ -95,8 +95,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   renderMode: 'realistic',
   preset: 'high',
   renderDistance: 4,
-  shadowQuality: 'medium',
-  textureQuality: 32,
+  shadowQuality: 'high',
+  textureQuality: 64,
   antiAliasing: true,
   anisotropicFiltering: true,
   ambientOcclusion: true,
@@ -790,6 +790,7 @@ export default function App() {
       onError: (msg) => showToast(msg),
     });
     mpRef.current = mp;
+    void mp.fetchRooms().then((rooms) => setMpRooms(rooms));
 
     if (!mountRef.current) return;
     const engine = new VoxelGameEngine(
@@ -951,6 +952,31 @@ export default function App() {
     engineRef.current?.enterPlayMode();
     setTimeout(() => engineRef.current?.handleResize(), 120);
   };
+
+  const refreshLiveRooms = useCallback(async () => {
+    if (!mpRef.current) return;
+    const rooms = await mpRef.current.fetchRooms();
+    setMpRooms(rooms);
+  }, []);
+
+  const handleJoinLiveRoom = useCallback(
+    (roomId: string, name: string, seed: number) => {
+      const targetMode: GameMode = roomId === 'creative-lab' ? 'creative' : mode;
+      if (seed !== activeWorld.seed || targetMode !== mode) {
+        setMode(targetMode);
+        setActiveWorld((prev) => ({ ...prev, id: `live-${roomId}`, name, seed, mode: targetMode }));
+        engineRef.current?.loadWorldState(seed, 'overworld', targetMode, difficulty, [], 0.28, 'clear');
+      }
+      mpRef.current?.connect(roomId, playerName, playerColor, { x: 8, y: 36, z: 15 }, seed);
+      setActivePanel(null);
+      enterFullscreen();
+      setScreen('playing');
+      engineRef.current?.enterPlayMode();
+      setTimeout(() => engineRef.current?.handleResize(), 120);
+      showToast(`Connecting to ${name}...`);
+    },
+    [activeWorld.seed, difficulty, enterFullscreen, mode, playerColor, playerName, showToast],
+  );
 
   // Crafting logic
   const handleCraft = (recipe: Recipe) => {
@@ -1221,7 +1247,7 @@ export default function App() {
 
           {/* Center Lockup & Primary Actions */}
           <div className="pointer-events-auto flex flex-col items-center text-center gap-3 sm:gap-5 my-auto py-3">
-            <svg viewBox="0 0 640 132" className="w-[min(560px,86vw)] h-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]" aria-label="Aethercraft">
+            <svg viewBox="0 0 640 132" className="w-[min(560px,86vw)] h-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]" aria-label="SS Craft">
               <defs>
                 <linearGradient id="acMetal" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#f8fafc" />
@@ -1229,15 +1255,15 @@ export default function App() {
                   <stop offset="100%" stopColor="#7b968a" />
                 </linearGradient>
                 <linearGradient id="acTop" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#6ee7a0" />
-                  <stop offset="100%" stopColor="#22a65a" />
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="100%" stopColor="#10b981" />
                 </linearGradient>
               </defs>
               <g transform="translate(320, 26)">
                 <polygon points="0,-20 22,-8 0,4 -22,-8" fill="url(#acTop)" />
-                <polygon points="-22,-8 0,4 0,24 -22,12" fill="#2c6f46" />
-                <polygon points="22,-8 0,4 0,24 22,12" fill="#1b472d" />
-                <polygon points="0,-20 22,-8 0,4 -22,-8" fill="none" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1" />
+                <polygon points="-22,-8 0,4 0,24 -22,12" fill="#0f766e" />
+                <polygon points="22,-8 0,4 0,24 22,12" fill="#0c4a6e" />
+                <polygon points="0,-20 22,-8 0,4 -22,-8" fill="none" stroke="#ffffff" strokeOpacity="0.55" strokeWidth="1" />
               </g>
               <text
                 x="320"
@@ -1247,23 +1273,29 @@ export default function App() {
                 stroke="#0f1713"
                 strokeWidth="3"
                 paintOrder="stroke"
-                style={{ fontFamily: "'Chakra Petch', sans-serif", fontWeight: 700, fontSize: '68px', letterSpacing: '0.12em' }}
+                style={{ fontFamily: "'Chakra Petch', sans-serif", fontWeight: 700, fontSize: '74px', letterSpacing: '0.14em' }}
               >
-                AETHERCRAFT
+                SS CRAFT
               </text>
             </svg>
 
-            <p className="text-sm text-slate-200/90 max-w-md drop-shadow">
-              Cross-platform PBR voxel sandbox with dimensions, bosses, redstone automation, live multiplayer, and Bedrock addon importing.
+            <p className="text-xs sm:text-sm text-cyan-50/90 max-w-md drop-shadow">
+              Next-gen PBR voxel sandbox with dimensions, bosses, redstone, instant live multiplayer, and Bedrock addon importing.
             </p>
 
-            {/* Primary CTA */}
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {/* Primary CTAs */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
               <button
                 onClick={startGame}
-                className="px-10 py-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-display font-semibold text-base tracking-wide rounded-lg shadow-[0_8px_28px_rgba(16,185,129,0.35)] transition-all cursor-pointer"
+                className="px-7 sm:px-9 py-3 sm:py-3.5 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-[#041a10] font-display font-bold text-sm sm:text-base tracking-wide rounded-xl shadow-[0_8px_28px_rgba(16,185,129,0.38)] transition-all cursor-pointer"
               >
                 Play World
+              </button>
+              <button
+                onClick={() => handleJoinLiveRoom('global-hub', 'Aether Valley Survival', 20260719)}
+                className="px-6 sm:px-8 py-3 sm:py-3.5 bg-[#0a1a26]/92 hover:bg-[#0e2636] active:scale-[0.98] border border-cyan-400/60 text-cyan-200 font-display font-semibold text-sm sm:text-base tracking-wide rounded-xl shadow-[0_8px_26px_rgba(56,189,248,0.28)] transition-all cursor-pointer"
+              >
+                Play Live Hub
               </button>
             </div>
 
@@ -1367,7 +1399,7 @@ export default function App() {
               {/* F3 Debug Overlay */}
               {settings.showDebug && (
                 <div className="bg-[#0b0e11]/82 border border-white/12 rounded-lg p-3 text-[11px] font-mono tabular-nums text-slate-200 space-y-0.5 max-w-[280px]">
-                  <div className="text-emerald-400 font-semibold mb-1">Aethercraft Debug (F3)</div>
+                  <div className="text-emerald-400 font-semibold mb-1">SS Craft Debug (F3)</div>
                   <div>Dimension: {hud.vitals.dimension} · Seed: {activeWorld.seed}</div>
                   <div>Facing: {facingLabel}</div>
                   <div>Chunks: {hud.loadedChunks} · Entities: {hud.entityCount}</div>
@@ -2098,6 +2130,9 @@ export default function App() {
       {activePanel === 'servers' && (
         <ServerBrowserModal
           defaultUsername={playerName}
+          liveRooms={mpRooms}
+          onRefreshLiveRooms={refreshLiveRooms}
+          onJoinLiveRoom={handleJoinLiveRoom}
           onClose={() => setActivePanel(null)}
           onOpenPrivateRooms={() => setActivePanel('multiplayer')}
           onInstallResourcePack={handleInstallSamplePack}

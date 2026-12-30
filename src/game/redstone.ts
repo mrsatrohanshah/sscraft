@@ -81,7 +81,7 @@ export class RedstoneEngine {
         for (let y = Math.max(1, oy - 6); y <= Math.min(94, oy + 6); y++) {
           const id = world.getBlock(x, y, z);
           const key = posKey(x, y, z);
-          const isTorch = id === BLOCK_ID.REDSTONE_TORCH;
+          const isTorch = id === BLOCK_ID.REDSTONE_TORCH || id === BLOCK_ID.LEVER_ON;
           const isActiveSwitch =
             (id === BLOCK_ID.LEVER ||
               id === BLOCK_ID.BUTTON ||

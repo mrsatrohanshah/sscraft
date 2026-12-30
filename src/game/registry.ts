@@ -82,7 +82,13 @@ export const TILE_INDEX = {
   STONE_BRICKS: 77,
   LAVA: 78,
   NETHERRACK: 79,
-  CUSTOM_BASE: 80,
+  DOOR_BOTTOM: 80,
+  DOOR_TOP: 81,
+  TRAPDOOR: 82,
+  BED_TOP: 83,
+  BED_PILLOW: 84,
+  RAIL_TRACK: 85,
+  CUSTOM_BASE: 88,
 } as const;
 
 export const BLOCK_ID = {
@@ -187,6 +193,11 @@ export const BLOCK_ID = {
   NETHER_QUARTZ_ORE: 98,
   NETHER_PORTAL: 99,
   END_PORTAL: 100,
+  DOOR_TOP: 101,
+  DOOR_OPEN: 102,
+  DOOR_TOP_OPEN: 103,
+  OAK_TRAPDOOR_OPEN: 104,
+  LEVER_ON: 105,
 } as const;
 
 const BASE_BLOCKS: BlockDef[] = [
@@ -242,8 +253,8 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 49, key: 'observer', name: 'Observer', solid: true, transparent: false, hardness: 2.2, drops: 'observer', redstone: 'observer', color: '#5c6066', roughness: 0.78, metalness: 0.22, tileTop: TILE_INDEX.OBSERVER_SIDE, tileSide: TILE_INDEX.OBSERVER_FRONT, tileBottom: TILE_INDEX.OBSERVER_SIDE, sound: 'stone' },
   { id: 50, key: 'hopper', name: 'Hopper', solid: true, transparent: false, hardness: 2.5, drops: 'hopper', redstone: 'hopper', color: '#4c5157', roughness: 0.45, metalness: 0.78, tileTop: TILE_INDEX.HOPPER_TOP, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.IRON_BLOCK, sound: 'metal' },
   { id: 51, key: 'lantern', name: 'Lantern', solid: false, transparent: true, hardness: 1.2, drops: 'lantern', shape: 'torch', emissive: 1.0, color: '#f5b84c', roughness: 0.32, metalness: 0.7, tileTop: TILE_INDEX.LANTERN, tileSide: TILE_INDEX.LANTERN, tileBottom: TILE_INDEX.LANTERN, sound: 'metal' },
-  { id: 52, key: 'door', name: 'Oak Door', solid: true, transparent: true, hardness: 2.0, toolType: 'axe', drops: 'door', redstone: 'door', interactive: 'door', color: '#8f6438', roughness: 0.78, metalness: 0.08, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.DOOR_WOOD, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
-  { id: 53, key: 'lever', name: 'Lever', solid: false, transparent: true, hardness: 0.4, drops: 'lever', shape: 'lever', redstone: 'lever', interactive: 'lever', color: '#877865', roughness: 0.75, metalness: 0.12, tileTop: TILE_INDEX.LEVER, tileSide: TILE_INDEX.LEVER, tileBottom: TILE_INDEX.LEVER, sound: 'wood' },
+  { id: 52, key: 'door', name: 'Oak Door', solid: true, transparent: true, hardness: 1.8, toolType: 'axe', drops: 'door', shape: 'door', redstone: 'door', interactive: 'door', color: '#8f6438', roughness: 0.78, metalness: 0.08, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.DOOR_BOTTOM, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 53, key: 'lever', name: 'Lever', solid: false, transparent: true, hardness: 0.4, drops: 'lever', shape: 'lever', redstone: 'lever', interactive: 'lever', color: '#877865', roughness: 0.75, metalness: 0.12, tileTop: TILE_INDEX.LEVER, tileSide: TILE_INDEX.LEVER, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'wood' },
   { id: 54, key: 'button', name: 'Stone Button', solid: false, transparent: true, hardness: 0.4, drops: 'button', shape: 'flat', redstone: 'button', interactive: 'button', color: '#8c9296', roughness: 0.8, metalness: 0.08, tileTop: TILE_INDEX.STONE, tileSide: TILE_INDEX.STONE, tileBottom: TILE_INDEX.STONE, sound: 'stone' },
   { id: 55, key: 'pressure_plate', name: 'Pressure Plate', solid: false, transparent: true, hardness: 0.4, drops: 'pressure_plate', shape: 'flat', redstone: 'plate', color: '#9c7d4d', roughness: 0.8, metalness: 0.05, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 56, key: 'anvil', name: 'Anvil', solid: true, transparent: false, hardness: 4.5, toolType: 'pickaxe', minTier: 1, drops: 'anvil', interactive: 'anvil', color: '#393d42', roughness: 0.38, metalness: 0.86, tileTop: TILE_INDEX.ANVIL, tileSide: TILE_INDEX.ANVIL, tileBottom: TILE_INDEX.ANVIL, sound: 'metal' },
@@ -267,11 +278,11 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 74, key: 'oak_stairs', name: 'Oak Stairs', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_stairs', shape: 'stairs', color: '#a8814d', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 75, key: 'oak_fence', name: 'Oak Fence', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_fence', shape: 'fence', color: '#9c7544', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   // Upgrade: Complete Bedrock-compatible block registry
-  { id: 76, key: 'bed', name: 'Red Bed', solid: true, transparent: true, hardness: 0.4, drops: 'bed', shape: 'slab', interactive: 'bed', color: '#b83232', topColor: '#c93838', sideColor: '#9c7246', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TERRACOTTA, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
-  { id: 77, key: 'oak_trapdoor', name: 'Oak Trapdoor', solid: true, transparent: true, hardness: 1.6, toolType: 'axe', drops: 'oak_trapdoor', shape: 'slab', interactive: 'trapdoor', color: '#9a7140', roughness: 0.8, metalness: 0.05, tileTop: TILE_INDEX.DOOR_WOOD, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
-  { id: 78, key: 'stone_wall', name: 'Cobblestone Wall', solid: true, transparent: true, hardness: 2.0, toolType: 'pickaxe', minTier: 1, drops: 'stone_wall', shape: 'fence', color: '#70757a', roughness: 0.9, metalness: 0.04, tileTop: TILE_INDEX.COBBLESTONE, tileSide: TILE_INDEX.COBBLESTONE, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
-  { id: 79, key: 'oak_sign', name: 'Oak Sign', solid: false, transparent: true, hardness: 0.6, toolType: 'axe', drops: 'oak_sign', shape: 'torch', interactive: 'sign', color: '#b08954', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
-  { id: 80, key: 'banner_red', name: 'Crimson Banner', solid: false, transparent: true, hardness: 0.6, drops: 'banner_red', shape: 'torch', color: '#a82c2c', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TNT_SIDE, tileSide: TILE_INDEX.TNT_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 76, key: 'bed', name: 'Red Bed', solid: true, transparent: true, hardness: 0.4, drops: 'bed', shape: 'bed', interactive: 'bed', color: '#b83232', topColor: '#c93838', sideColor: '#9c7246', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.BED_TOP, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 77, key: 'oak_trapdoor', name: 'Oak Trapdoor', solid: true, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_trapdoor', shape: 'trapdoor', interactive: 'trapdoor', color: '#9a7140', roughness: 0.8, metalness: 0.08, tileTop: TILE_INDEX.TRAPDOOR, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.TRAPDOOR, sound: 'wood' },
+  { id: 78, key: 'stone_wall', name: 'Cobblestone Wall', solid: true, transparent: true, hardness: 2.0, toolType: 'pickaxe', minTier: 1, drops: 'stone_wall', shape: 'wall', color: '#70757a', roughness: 0.9, metalness: 0.04, tileTop: TILE_INDEX.COBBLESTONE, tileSide: TILE_INDEX.COBBLESTONE, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
+  { id: 79, key: 'oak_sign', name: 'Oak Sign', solid: false, transparent: true, hardness: 0.6, toolType: 'axe', drops: 'oak_sign', shape: 'sign', interactive: 'sign', color: '#b08954', roughness: 0.82, metalness: 0.0, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 80, key: 'banner_red', name: 'Crimson Banner', solid: false, transparent: true, hardness: 0.6, drops: 'banner_red', shape: 'banner', color: '#a82c2c', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.BED_TOP, tileSide: TILE_INDEX.BED_TOP, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 81, key: 'barrel', name: 'Barrel', solid: true, transparent: false, hardness: 2.0, toolType: 'axe', drops: 'barrel', interactive: 'barrel', color: '#8f6336', roughness: 0.78, metalness: 0.14, tileTop: TILE_INDEX.CHEST_SIDE, tileSide: TILE_INDEX.OAK_LOG_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 82, key: 'shulker_box', name: 'Shulker Box', solid: true, transparent: false, hardness: 2.4, toolType: 'pickaxe', drops: 'shulker_box', interactive: 'shulker', color: '#9c6bb0', roughness: 0.62, metalness: 0.15, tileTop: TILE_INDEX.ENCHANTING_SIDE, tileSide: TILE_INDEX.ENCHANTING_SIDE, tileBottom: TILE_INDEX.OBSIDIAN, sound: 'stone' },
   { id: 83, key: 'comparator', name: 'Comparator', solid: true, transparent: false, hardness: 0.2, drops: 'comparator', shape: 'slab', redstone: 'comparator', color: '#b0a6a2', roughness: 0.72, metalness: 0.18, tileTop: TILE_INDEX.REPEATER_TOP, tileSide: TILE_INDEX.STONE, tileBottom: TILE_INDEX.STONE, sound: 'stone' },
@@ -279,9 +290,9 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 85, key: 'dispenser', name: 'Dispenser', solid: true, transparent: false, hardness: 2.6, toolType: 'pickaxe', minTier: 1, drops: 'dispenser', redstone: 'dispenser', interactive: 'dispenser', color: '#5c6064', roughness: 0.84, metalness: 0.18, tileTop: TILE_INDEX.STONE, tileSide: TILE_INDEX.FURNACE_FRONT, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'stone' },
   { id: 86, key: 'note_block', name: 'Note Block', solid: true, transparent: false, hardness: 1.0, toolType: 'axe', drops: 'note_block', redstone: 'note_block', interactive: 'note_block', color: '#784c35', roughness: 0.8, metalness: 0.08, tileTop: TILE_INDEX.BOOKSHELF, tileSide: TILE_INDEX.CRAFTING_SIDE, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
   { id: 87, key: 'target_block', name: 'Target Block', solid: true, transparent: false, hardness: 0.7, drops: 'target_block', redstone: 'target', color: '#d44848', roughness: 0.78, metalness: 0.04, tileTop: TILE_INDEX.TNT_TOP, tileSide: TILE_INDEX.TNT_SIDE, tileBottom: TILE_INDEX.CONCRETE_WHITE, sound: 'grass' },
-  { id: 88, key: 'rail', name: 'Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'rail', shape: 'flat', redstone: 'rail', color: '#9ca3a8', roughness: 0.45, metalness: 0.72, tileTop: TILE_INDEX.IRON_BLOCK, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.IRON_BLOCK, sound: 'metal' },
-  { id: 89, key: 'powered_rail', name: 'Powered Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'powered_rail', shape: 'flat', redstone: 'powered_rail', emissive: 0.25, color: '#e6b843', roughness: 0.35, metalness: 0.82, tileTop: TILE_INDEX.GOLD_BLOCK, tileSide: TILE_INDEX.GOLD_BLOCK, tileBottom: TILE_INDEX.GOLD_BLOCK, sound: 'metal' },
-  { id: 90, key: 'detector_rail', name: 'Detector Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'detector_rail', shape: 'flat', redstone: 'detector_rail', color: '#c44b4b', roughness: 0.45, metalness: 0.68, tileTop: TILE_INDEX.REDSTONE_ORE, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.IRON_BLOCK, sound: 'metal' },
+  { id: 88, key: 'rail', name: 'Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'rail', shape: 'rail', redstone: 'rail', color: '#9ca3a8', roughness: 0.45, metalness: 0.72, tileTop: TILE_INDEX.RAIL_TRACK, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'metal' },
+  { id: 89, key: 'powered_rail', name: 'Powered Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'powered_rail', shape: 'rail', redstone: 'powered_rail', emissive: 0.3, color: '#e6b843', roughness: 0.35, metalness: 0.82, tileTop: TILE_INDEX.GOLD_BLOCK, tileSide: TILE_INDEX.GOLD_BLOCK, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'metal' },
+  { id: 90, key: 'detector_rail', name: 'Detector Rail', solid: false, transparent: true, hardness: 0.6, toolType: 'pickaxe', drops: 'detector_rail', shape: 'rail', redstone: 'detector_rail', color: '#c44b4b', roughness: 0.45, metalness: 0.68, tileTop: TILE_INDEX.REDSTONE_ORE, tileSide: TILE_INDEX.IRON_BLOCK, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'metal' },
   { id: 91, key: 'farmland', name: 'Farmland', solid: true, transparent: false, hardness: 0.6, toolType: 'shovel', drops: 'dirt', color: '#593b21', roughness: 0.96, metalness: 0.0, tileTop: TILE_INDEX.DIRT, tileSide: TILE_INDEX.DIRT, tileBottom: TILE_INDEX.DIRT, sound: 'grass' },
   { id: 92, key: 'wheat_crop', name: 'Wheat Crop', solid: false, transparent: true, replaceable: true, hardness: 0.05, drops: 'wheat', dropCount: 2, shape: 'cross', color: '#d4b24e', roughness: 0.88, metalness: 0.0, tileTop: TILE_INDEX.TALL_GRASS, tileSide: TILE_INDEX.FLOWER_YELLOW, tileBottom: TILE_INDEX.TALL_GRASS, sound: 'leaves' },
   { id: 93, key: 'end_stone', name: 'End Stone', solid: true, transparent: false, hardness: 2.8, toolType: 'pickaxe', minTier: 1, drops: 'end_stone', color: '#dddba0', roughness: 0.88, metalness: 0.02, tileTop: TILE_INDEX.SANDSTONE_TOP, tileSide: TILE_INDEX.SANDSTONE_SIDE, tileBottom: TILE_INDEX.SANDSTONE_TOP, sound: 'stone' },
@@ -292,6 +303,11 @@ const BASE_BLOCKS: BlockDef[] = [
   { id: 98, key: 'nether_quartz_ore', name: 'Nether Quartz Ore', solid: true, transparent: false, hardness: 2.4, toolType: 'pickaxe', minTier: 1, drops: 'quartz', dropCount: 2, color: '#b8766a', roughness: 0.72, metalness: 0.14, tileTop: TILE_INDEX.NETHERRACK, tileSide: TILE_INDEX.NETHERRACK, tileBottom: TILE_INDEX.NETHERRACK, sound: 'stone' },
   { id: 99, key: 'nether_portal', name: 'Nether Portal', solid: false, transparent: true, hardness: 999, emissive: 0.95, interactive: 'portal_nether', color: '#7d34d1', roughness: 0.2, metalness: 0.2, tileTop: TILE_INDEX.GLASS, tileSide: TILE_INDEX.OBSIDIAN, tileBottom: TILE_INDEX.GLASS, sound: 'glass' },
   { id: 100, key: 'end_portal', name: 'End Portal', solid: false, transparent: true, hardness: 999, emissive: 0.95, interactive: 'portal_end', color: '#1b2838', roughness: 0.1, metalness: 0.4, tileTop: TILE_INDEX.BEDROCK, tileSide: TILE_INDEX.BEDROCK, tileBottom: TILE_INDEX.BEDROCK, sound: 'glass' },
+  { id: 101, key: 'door_top', name: 'Oak Door', solid: true, transparent: true, hardness: 1.8, toolType: 'axe', drops: 'door', shape: 'door', redstone: 'door', interactive: 'door', color: '#8f6438', roughness: 0.78, metalness: 0.08, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.DOOR_TOP, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 102, key: 'door_open', name: 'Oak Door (Open)', solid: false, transparent: true, hardness: 1.8, toolType: 'axe', drops: 'door', shape: 'door_open', redstone: 'door', interactive: 'door', color: '#8f6438', roughness: 0.78, metalness: 0.08, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.DOOR_BOTTOM, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 103, key: 'door_top_open', name: 'Oak Door (Open)', solid: false, transparent: true, hardness: 1.8, toolType: 'axe', drops: 'door', shape: 'door_open', redstone: 'door', interactive: 'door', color: '#8f6438', roughness: 0.78, metalness: 0.08, tileTop: TILE_INDEX.OAK_PLANKS, tileSide: TILE_INDEX.DOOR_TOP, tileBottom: TILE_INDEX.OAK_PLANKS, sound: 'wood' },
+  { id: 104, key: 'oak_trapdoor_open', name: 'Oak Trapdoor (Open)', solid: false, transparent: true, hardness: 1.4, toolType: 'axe', drops: 'oak_trapdoor', shape: 'trapdoor_open', interactive: 'trapdoor', color: '#9a7140', roughness: 0.8, metalness: 0.08, tileTop: TILE_INDEX.TRAPDOOR, tileSide: TILE_INDEX.OAK_PLANKS, tileBottom: TILE_INDEX.TRAPDOOR, sound: 'wood' },
+  { id: 105, key: 'lever_on', name: 'Lever (ON)', solid: false, transparent: true, hardness: 0.4, drops: 'lever', shape: 'lever_on', redstone: 'source', interactive: 'lever', emissive: 0.35, color: '#877865', roughness: 0.75, metalness: 0.12, tileTop: TILE_INDEX.LEVER, tileSide: TILE_INDEX.LEVER, tileBottom: TILE_INDEX.COBBLESTONE, sound: 'wood' },
 ];
 
 const EXTRA_ITEMS: ItemDef[] = [

@@ -208,6 +208,31 @@ class SoundEngine {
     this.noiseBurst(0.08, 320, 1.2, 0.22);
     this.tone(320, 180, 0.12, 'square', 0.12);
   }
+
+  playDoor(opening: boolean) {
+    if (opening) {
+      this.tone(185, 290, 0.14, 'triangle', 0.18);
+      this.noiseBurst(0.09, 520, 1.6, 0.14);
+      setTimeout(() => this.tone(240, 195, 0.08, 'sine', 0.12), 70);
+    } else {
+      this.tone(260, 120, 0.12, 'triangle', 0.22);
+      this.noiseBurst(0.08, 360, 1.2, 0.22);
+    }
+  }
+
+  playTrapdoor(opening: boolean) {
+    if (opening) {
+      this.tone(240, 390, 0.09, 'triangle', 0.16);
+      this.noiseBurst(0.06, 700, 1.8, 0.12);
+    } else {
+      this.tone(310, 150, 0.09, 'triangle', 0.2);
+      this.noiseBurst(0.06, 460, 1.3, 0.18);
+    }
+  }
+
+  playLever(on: boolean) {
+    this.tone(on ? 520 : 380, on ? 720 : 260, 0.06, 'square', 0.1);
+  }
 }
 
 export const soundEngine = new SoundEngine();

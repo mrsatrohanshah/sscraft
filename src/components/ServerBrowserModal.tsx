@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -14,9 +14,11 @@ import {
   Search,
   Server,
   ShieldCheck,
+  Sparkles,
   Star,
   Trash2,
   Upload,
+  Users,
   Wifi,
   WifiOff,
   X,
@@ -47,9 +49,13 @@ import {
   ServerPingResult,
 } from '../game/mc/types';
 import { triggerDownload } from '../game/storage';
+import { MultiplayerRoomInfo } from '../game/types';
 
 interface ServerBrowserModalProps {
   defaultUsername: string;
+  liveRooms?: MultiplayerRoomInfo[];
+  onRefreshLiveRooms?: () => void;
+  onJoinLiveRoom?: (roomId: string, name: string, seed: number) => void;
   onClose: () => void;
   onOpenPrivateRooms: () => void;
   onInstallResourcePack: (file: File) => Promise<void>;
@@ -60,12 +66,18 @@ type BrowserTab = 'servers' | 'diagnostics' | 'seed_mods' | 'auth' | 'adapters';
 
 export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
   defaultUsername,
+  liveRooms = [],
+  onRefreshLiveRooms,
+  onJoinLiveRoom,
   onClose,
   onOpenPrivateRooms,
   onInstallResourcePack,
   onLaunchSeedWorld,
 }) => {
   const [tab, setTab] = useState<BrowserTab>('servers');
+  useEffect(() => {
+    onRefreshLiveRooms?.();
+  }, [onRefreshLiveRooms]);
   const [servers, setServers] = useState<SavedServer[]>(() => loadSavedServers());
   const [pings, setPings] = useState<Record<string, ServerPingResult>>({});
   const [pingingIds, setPingingIds] = useState<Set<string>>(new Set());
@@ -306,7 +318,7 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
               onClick={onOpenPrivateRooms}
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-white/12 bg-white/5 hover:bg-white/10 text-slate-200 cursor-pointer"
             >
-              Aethercraft Rooms
+              SS Craft Rooms
             </button>
             <button
               type="button"
@@ -350,6 +362,74 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {tab === 'servers' && (
             <>
+              {/* Instant-Play Live SS Craft Multiplayer Worlds */}
+              {onJoinLiveRoom && (
+                <div className="rounded-xl border border-cyan-400/35 bg-[#0a1720] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-cyan-400" />
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">Live Playable Worlds — Instant Join (PC &amp; Mobile)</h3>
+                        <p className="text-[11px] text-cyan-200/75">Real-time synced multiplayer rooms with zero Microsoft login required.</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRefreshLiveRooms?.()}
+                      className="flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-lg border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Refresh Rooms
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(liveRooms.length > 0
+                      ? liveRooms
+                      : [
+                          { id: 'global-hub', name: 'Aether Valley Survival', seed: 20260719, playerCount: 0, maxPlayers: 24 },
+                          { id: 'neon-smp', name: 'Neon Frontier SMP', seed: 77889911, playerCount: 0, maxPlayers: 24 },
+                          { id: 'creative-lab', name: 'Skyline Builders (Creative)', seed: 44019283, playerCount: 0, maxPlayers: 24 },
+                          { id: 'boss-arena', name: 'Void Citadel Arena', seed: 90124455, playerCount: 0, maxPlayers: 24 },
+                        ]
+                    ).map((room) => (
+                      <div
+                        key={room.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-lg border border-cyan-400/20 bg-[#0f202c]"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-semibold text-white truncate">{room.name}</div>
+                          <div className="flex items-center gap-2 text-[11px] font-mono text-cyan-200/75 mt-0.5">
+                            <span className="inline-flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              LIVE
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="w-3 h-3" />
+                              {room.playerCount}/{room.maxPlayers}
+                            </span>
+                            <span className="text-slate-400 truncate">#{room.seed}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onJoinLiveRoom(room.id, room.name, room.seed)}
+                          className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#04131c] text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <Play className="w-3.5 h-3.5" /> Play Now
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Honest Notice About External Online-Mode Servers */}
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-400/30 bg-amber-500/10 text-[11px] text-amber-100/90">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-amber-200">External Minecraft Servers (Hypixel, Hive, CubeCraft, etc.):</strong> Live ping, MOTD &amp; protocol analysis work here. Official online-mode servers require Microsoft / Xbox Live OAuth encryption and cannot be joined directly from a browser without external authentication — use <strong className="text-cyan-300">Live Playable Worlds</strong> above to play multiplayer instantly, or connect to offline-mode Java LAN servers via the Bridge.
+                </div>
+              </div>
+
               {/* Toolbar */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[200px]">
@@ -871,7 +951,7 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
                   <ShieldCheck className="w-4 h-4" /> Security & Legitimate Authentication Policy
                 </div>
                 <p className="text-slate-200 leading-relaxed">
-                  Aethercraft never stores account passwords in plain text, never bypasses Microsoft/Xbox Live authentication, and never disables server encryption, whitelists, or anti-cheat checks.
+                  SS Craft never stores account passwords in plain text, never bypasses Microsoft/Xbox Live authentication, and never disables server encryption, whitelists, or anti-cheat checks.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -888,7 +968,7 @@ export const ServerBrowserModal: React.FC<ServerBrowserModalProps> = ({
                 <div className="p-4 rounded-xl border border-white/10 bg-black/30 space-y-2">
                   <div className="font-semibold text-white">Online-Mode Java & Bedrock Servers</div>
                   <p className="text-slate-400">
-                    Official online-mode Java servers require Microsoft OAuth device-code auth + AES-128-CFB8 stream encryption; Bedrock servers require Xbox Live / PlayFab tokens + encrypted RakNet reliability. When detected, Aethercraft honestly reports the requirement rather than spoofing authentication.
+                    Official online-mode Java servers require Microsoft OAuth device-code auth + AES-128-CFB8 stream encryption; Bedrock servers require Xbox Live / PlayFab tokens + encrypted RakNet reliability. When detected, SS Craft honestly reports the requirement rather than spoofing authentication.
                   </p>
                 </div>
               </div>

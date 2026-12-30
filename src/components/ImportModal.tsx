@@ -383,7 +383,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <h3 className="text-xs font-semibold text-slate-300 mb-3">Honest Format Compatibility Matrix</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="bg-black/25 rounded-lg p-3 border border-white/8">
-                    <div className="text-white font-medium">Aethercraft .mcworld / .zip</div>
+                    <div className="text-white font-medium">SS Craft .mcworld / .zip</div>
                     <div className="text-slate-400 mt-0.5">Full lossless world edits across dimensions, inventory, chests, spawn, seed, time, and weather.</div>
                   </div>
                   <div className="bg-black/25 rounded-lg p-3 border border-white/8">
